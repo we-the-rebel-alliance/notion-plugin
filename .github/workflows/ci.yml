@@ -1,5 +1,17 @@
 name: ci
 
+# The org ruleset requires a check named ci, and ci fails closed. The docs job builds the MkDocs site and the check
+# job runs the code gate; ci needs both, runs with if: always(), and fails unless each one succeeded. A failed or
+# skipped job therefore fails the required check, instead of skipping it green.
+#
+# The check job runs the whole code gate, so the required check covers lint, typecheck, bundle drift, the docs drift,
+# the unit, conformance, host and pack suites, and the conformance and forbidden scans.
+#
+# It runs locally too: npm ci --ignore-scripts && npm run check
+#
+# Public repository: the jobs run on the org's `boxd-public` runner, named directly. A pull request from a fork waits
+# for approval before it runs.
+
 on:
   push:
     branches: [master]
@@ -14,8 +26,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci:
-    name: ci
+  docs:
+    name: docs
+    runs-on: boxd-public
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install docs dependencies
+        run: python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+      - name: Build the docs site
+        run: .venv/bin/mkdocs build --strict
+
+  check:
+    name: check
     runs-on: boxd-public
     timeout-minutes: 20
     steps:
@@ -30,6 +55,31 @@ jobs:
         # The contract is a public repository, and npm records its GitHub dependency over ssh. A runner has no key.
         run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
       - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
       - name: Dist is current
         run: npm run bundle && git diff --exit-code dist/
-      - run: npm run check
+      - run: npx plugin-kit docs --check
+      - run: npm test
+      - run: npx plugin-kit check
+      - run: npm run test:pack
+
+  ci:
+    name: ci
+    # Fail closed: a skipped job is not a pass for a required check, so the aggregate always runs and compares the
+    # result of each job it needs.
+    if: always()
+    needs: [docs, check]
+    runs-on: boxd-public
+    timeout-minutes: 5
+    steps:
+      - name: Both jobs passed
+        env:
+          DOCS_RESULT: ${{ needs.docs.result }}
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: |
+          set -euo pipefail
+          if [ "$DOCS_RESULT" != "success" ] || [ "$CHECK_RESULT" != "success" ]; then
+            echo "docs is $DOCS_RESULT and check is $CHECK_RESULT; both must succeed"
+            exit 1
+          fi

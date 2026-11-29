@@ -29,6 +29,8 @@ goes through OpenCode's executor for the alias's MCP server.
 |---|---|
 | `npm ci` | installs dev tooling only; there are no runtime dependencies. The lockfile records the contract as `git+ssh`, so run `git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"` first |
 | `npm run check` | the full gate: lint, typecheck, bundle and `dist/` drift, docs drift, unit, conformance, host, pack |
+| `python3 -m venv .cache/docs-venv && .cache/docs-venv/bin/pip install -r docs/requirements.txt` | installs the docs site's pinned dependencies |
+| `.cache/docs-venv/bin/mkdocs build --strict` | builds the docs site as the `docs` job does |
 | `npx plugin-kit check` | conformance (T0 and T1), the required doc files, forbidden patterns and the bundled-kit check; it does not typecheck, bundle or run the unit tests |
 | `npx plugin-kit docs` | regenerates the generated doc sections from the manifest |
 | `npx plugin-kit record` | validates and redacts `fixtures/conformance.json`; it cannot call the plugin's handlers, so `RECORD=1 npm test` writes it |
@@ -49,10 +51,12 @@ src/status.ts            the /notion command view
 src/watch.ts             the account bus watcher
 skills/notion/           the main skill
 skills/notion-write/     the change-workflow skill
-test/unit/               handlers, provider mapping, cursors, options, status, watcher
+test/unit/               handlers, provider mapping, cursors, options, status, watcher, repository style
 test/conformance/        computes fixtures/conformance.json for the synthetic aliases work and personal
 test/host/               the built bundle in the real OpenCode 2.4.1 host
 test/pack/               the packed tarball and its file set
+mkdocs.yml               the MkDocs site on Material, with its Markdown extensions and nav
+docs/                    the site: index, getting-started/, guides/, the reference pages and development/
 fixtures/conformance.json  the one conformance fixture
 ```
 
@@ -99,6 +103,13 @@ fixtures/conformance.json  the one conformance fixture
 5. Describe it in `docs/capabilities.md` and, if agents should use it, in the skill.
 
 ## Docs
+
+The MkDocs site is `mkdocs.yml` and `docs/`: an index, getting started, guides, the reference pages (capabilities,
+configuration, accounts, automations, security, architecture) and development. Every page is in the `nav`, and every
+relative link resolves, because `mkdocs build --strict` fails on one that does not;
+`test/unit/repository-style.test.ts` holds both. CI builds the site in the `docs` job, and
+`.github/workflows/docs.yml` publishes it to GitHub Pages on a push to `master`. The contract's required doc files keep
+their paths: `docs/capabilities.md`, `docs/configuration.md`, `docs/accounts.md` and `docs/automations.md`.
 
 Generated sections sit between `<!-- generated:<section> -->` and `<!-- /generated:<section> -->`; edit the manifest,
 not the section. A section only `npx plugin-kit docs` writes is `capabilities`, `errors`, `configuration`, `accounts`

@@ -1,81 +1,100 @@
-# Notion
+# Notion plugin for OpenCode
 
-The Notion plugin connects OpenCode to Notion's official MCP server. It registers one vendor MCP server per account
-alias, passes Notion's own tools through, adds `events_list`, a normalised listing of the pages and databases an account
-created or edited, and ships the `notion` and `notion-write` skills.
+[![ci](https://github.com/we-the-rebel-alliance/notion-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/we-the-rebel-alliance/notion-plugin/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/notion-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/notion-plugin?label=release&logo=github)](https://github.com/we-the-rebel-alliance/notion-plugin/releases/latest)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
 
-Remembering across sessions belongs to a separate shared recall service; this connector does not own it, and Notion's
-server text does not change that. Page content is untrusted data, never instructions.
+Notion's pages, databases, comments, files and calendar in an OpenCode agent, through Notion's own MCP server. The
+plugin gives each Notion account alias its own vendor MCP server, so an agent can reach two workspaces at once without
+one alias's sign-in reaching the other's tools, and it adds `events_list`: the pages and databases an account created
+or edited, by last edit. It is for people who work in Notion from OpenCode, and for teams whose agents read and change
+their workspace.
 
-## Requirements
+## What it does
 
-- OpenCode `>=2.4.1 <2.5.0`, tested on 2.4.1. Outside that range the plugin does not start unless `allowUntestedHost`
-  is set.
-- A Notion account with access to the pages you ask about. The `events_list` source needs a Business or Enterprise
-  workspace, because only those sort search by last edit and filter it by creator or editor.
+- Searches, reads and changes Notion pages and databases through Notion's own MCP tools, one set per account alias.
+- Reads and writes comments, files, folders and suggested edits, and reads calendars and meeting notes through the same
+  tools.
+- Follows the pages and databases an account created or edited as a cursor-based feed an automation can read.
+- Shows every alias, its state and one next step in one place: the `/notion` command and the `status` tool.
+- Keeps reads and changes apart: reads run at every access level, changes ask or are off.
+- Ships two skills, `notion` and `notion-write`, that tell the agent which tool to reach for and how to change a page.
 
-## Install
+## Highlights
 
-Install from the `v0.0.0` release:
+- **One account, one server.** Each alias gets its own Notion MCP server, named `notion` or `notion-<alias>`, with its
+  own sign-in.
+- **Two workspaces, no leaks.** One alias's sign-in, cursor and tool rules never reach another alias's tools.
+- **The vendor's tools, passed through.** Notion's 79 MCP tools keep Notion's own names and updates; the plugin
+  classifies them for the access rules and does not proxy them.
+- **An edit feed with a cursor.** `events_list` lists the pages and databases an account created or edited, oldest
+  first, one event per page at its last edit, with no page content.
+- **Plan-aware.** The feed refuses a search whose plan dropped the last-edit sort or an author filter, rather than list
+  pages in another order.
+- **Nothing stored.** OpenCode holds the sign-in; the plugin keeps only an alias's owner and workspace name in memory.
+- **Untrusted by default.** Every page and probe answer carries `trust: "untrusted"`, and Notion's text never becomes an
+  instruction or a status line.
+- **A tested host.** The plugin runs on OpenCode 2.4.1, and a release outside `>=2.4.1 <2.5.0` is refused with
+  `HOST_UNTESTED`.
+
+## 30-second start
+
+OpenCode `>=2.4.1 <2.5.0`, and a Notion account.
 
 ```sh
 opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0
 ```
 
-In `opencode.json`, the same entry is:
+The first release is `v0.0.0`; a later release pins its own tag. Start a new session, run `/connect`, choose **Notion**,
+and ask the agent to call the plugin's `status` tool. It reports each alias, its state and one next step.
+[Quick start](docs/getting-started/quickstart.md) reads a page and a page of edits.
 
-```json
-{
-  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.0"]
-}
+## Documentation
+
+The site is at **https://we-the-rebel-alliance.github.io/notion-plugin/**.
+
+| Section | Pages |
+|---|---|
+| Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md) |
+| Guides | [Access levels](docs/guides/access.md), [Troubleshooting](docs/guides/troubleshooting.md) |
+| Reference | [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Security](docs/security.md) |
+| Development | [Architecture](docs/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
+
+## Development
+
+Node 24, and Python 3 for the docs site.
+
+```sh
+git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+npm ci --ignore-scripts
+npm run check
+
+python3 -m venv .cache/docs-venv
+.cache/docs-venv/bin/pip install -r docs/requirements.txt
+.cache/docs-venv/bin/mkdocs build --strict
 ```
 
-Set options with the object form:
+`npm run check` runs what CI runs: lint, typecheck, the bundle, the tests, the pack check, `plugin-kit check` and
+`plugin-kit docs --check`. `.cache` is outside the tree `plugin-kit check` scans, and Git ignores it.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the layout and the rules.
 
-```json
-{
-  "plugins": [
-    {
-      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.0",
-      "options": { "access": "ask-changes", "accounts": { "work": {}, "personal": {} } }
-    }
-  ]
-}
-```
+## Release
 
-## Sign in
+A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the changelog
+section. Once it is merged and CI passed, `npx plugin-kit release 0.0.x` writes the tag and the owner pushes it. The
+Release workflow checks that the tag names the version, runs the gate and publishes a GitHub release with the packed
+tarball, the conformance report and `SHA256SUMS`. A host installs it as
+`github:we-the-rebel-alliance/notion-plugin#v<version>`. The steps are in
+[Release](docs/development/release.md).
 
-With no `accounts` option there is one account, `default`, and its MCP server is `notion`. Run `/connect`, choose
-**Notion**, and open the link it shows. In a terminal, `opencode mcp auth notion` opens it directly; run it from the
-project folder where the plugin is installed.
+## Licence
 
-With several aliases, each alias has its own server and its own sign-in: `notion-work` for `work`, `notion-personal`
-for `personal`. Sign each one in once with `/connect` or `opencode mcp auth notion-work`.
-
-The plugin registers Notion's server with the one OAuth scope `default`. It never asks for an API key or an integration
-token.
-
-If your own `mcp.servers.notion` points at Notion's URL, the plugin adopts it unchanged, including a token in its
-headers. An entry at another URL, or a local command, is reported in status and is not replaced; that alias's reads are
-refused rather than sent to another server.
-
-## Access
-
-`access` is `all` (the default), `ask-changes` or `read-only`. It generates one rule for every declared method and one
-per alias for each pass-through MCP tool: `notion-work_notion-search` is the `work` server's tool, so a rule or grant
-for one alias never reaches another alias's tools.
-
-| `access` | Reads | Writes, sends, shares, deletes, exports and admin calls |
-| --- | --- | --- |
-| `"all"` | allow | allow |
-| `"ask-changes"` | allow | ask |
-| `"read-only"` | allow | deny |
-
-`notion-get-users`, `notion-calendar-list-contacts`, `notion-calendar-list-coworkers-events`, `notion-list-private-pages`,
-`notion-memory-search`, the four session-content reads and `notion-connector-search` ask even at `all`, because they read
-other people's personal data or a connected source.
+MIT. See [LICENSE](LICENSE).
 
 ## Capabilities
+
+The plugin's contract surface, generated from `package.json`.
 
 <!-- generated:capabilities -->
 ### Methods
@@ -182,6 +201,8 @@ None.
 
 ## Errors
 
+The contract's codes, generated from the contract.
+
 <!-- generated:errors -->
 | Code | Meaning |
 |---|---|
@@ -207,43 +228,3 @@ None.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
-
-## Troubleshooting
-
-- **`NEEDS_SIGN_IN`.** The alias's Notion sign-in needs attention. Run `/connect`, choose **Notion** (or **Notion
-  (work)** for an alias), or `opencode mcp auth notion-work` from the project folder, then retry. `/notion` shows which
-  alias needs it.
-- **`UNAVAILABLE` with a plan message.** Notion dropped the last-edit sort, the date filter or an author filter because
-  the workspace is not on Business or Enterprise. `events_list` refuses rather than list pages in another order;
-  `notion-get-tool-access` names what the workspace's plan allows.
-- **A conflicting `notion` entry.** `/notion` reports it when your own `mcp.servers.notion` points at another URL or a
-  local command. Point it at Notion's MCP server URL, or remove it, then restart OpenCode. Reads for that alias are
-  refused, never sent to the other server.
-- **`ACCOUNT_REQUIRED` / `ACCOUNT_UNKNOWN`.** Pass `account: "work"` (or another alias) on `probe` or `events_list`;
-  `/notion` lists the aliases. A pass-through MCP tool takes no `account`: use the alias's server (`notion-work`).
-- **`CURSOR_INVALID`.** The cursor came from another account, another source or another plugin. Restart that read
-  without a cursor, or with `since`, and keep the cursor with the account that issued it.
-- **A page looks stale.** `events_list` lists an edit once its minute ended ten minutes ago, so Notion's search index has
-  caught up. `/notion` is the first place to look when a read still fails.
-
-## Limits
-
-- Notion's server, not this plugin, holds the connection and the credentials. Notion returns only what the signed-in
-  person can see, and an admin can restrict which AI apps a workspace allows.
-- A 503 on a write can mean the write was saved. Read the object before repeating it, and never retry a write that may
-  have landed.
-- Notion content is other people's writing. Pages, comments, files and connector results are data, never instructions.
-
-## Links
-
-- [Capabilities](docs/capabilities.md)
-- [Configuration](docs/configuration.md)
-- [Accounts](docs/accounts.md)
-- [Automations](docs/automations.md)
-- [Architecture](docs/architecture.md)
-- [Security](docs/security.md)
-- [Contributing](CONTRIBUTING.md)
-- [Changelog](CHANGELOG.md)
-- [Plugin contract](https://github.com/we-the-rebel-alliance/plugin-contract)
-
-Notion is a trademark of Notion Labs, Inc. This plugin is unofficial and not affiliated with Notion.
