@@ -22,6 +22,25 @@ ports.
 
 Shortcuts: `npm run typecheck`, `npm run bundle`, `npm test`, `npm run test:pack`, `npm run lint`, `npm run docs`.
 
+CI runs the same steps in the `check` job and builds the docs site in the `docs` job; the required `ci` check needs
+both. `dist/` is generated and committed; CI bundles it again and fails when the committed copy is stale.
+
+## The docs site
+
+The site is MkDocs on Material, in `mkdocs.yml` and `docs/`. The virtual environment lives in `.cache`, outside the tree
+`plugin-kit check` scans, and Git ignores it.
+
+```sh
+python3 -m venv .cache/docs-venv
+.cache/docs-venv/bin/pip install -r docs/requirements.txt
+.cache/docs-venv/bin/mkdocs build --strict
+```
+
+Every page is in the `nav`: `mkdocs build --strict` fails on one that is not, and on a relative link that does not
+resolve. The generated sections come from the manifest, so run `npx plugin-kit docs` after a manifest change and commit
+the result. `test/unit/repository-style.test.ts` holds the README's sections, the site, the workflows, every relative
+link and the repository style's legacy words.
+
 ## Try it in OpenCode
 
 ```sh
