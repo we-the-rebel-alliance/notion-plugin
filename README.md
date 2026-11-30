@@ -21,6 +21,22 @@ their workspace.
 - Keeps reads and changes apart: reads run at every access level, changes ask or are off.
 - Ships two skills, `notion` and `notion-write`, that tell the agent which tool to reach for and how to change a page.
 
+## Contract
+
+- **For:** people and teams who work in Notion from an OpenCode agent. Each account alias gets its own Notion MCP
+  server and sign-in, so an agent can reach two workspaces without one alias's credential reaching the other's tools.
+- **Not for:** a shared memory across sessions and services: the recall service in `memory`, through `memory-plugin`,
+  owns that. It is not a Notion client of its own either; Notion's MCP server owns its tools, scope and sign-in.
+- **Publishes:** GitHub releases tagged `v<version>`, currently `v0.0.0`, with the packed tarball
+  `we-the-rebel-alliance-notion-plugin-<version>.tgz` (the committed `dist/index.js`, its capability manifest at wire
+  version 1 and the tested host range `>=2.4.1 <2.5.0`), the `conformance.json` report from `plugin-kit check --json`
+  and `SHA256SUMS` for both. No npm package is published.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.0.0`, pinned by tag in `package.json` and by commit
+  `f7f0e011f6c036766e721ead9d4d902587e04c44` in `package-lock.json`; OpenCode's plugin API `2.4.1`; and Notion's MCP
+  server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves without a version to
+  pin.
+- **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode. `deploy` does not run it.
+
 ## Highlights
 
 - **One account, one server.** Each alias gets its own Notion MCP server, named `notion` or `notion-<alias>`, with its
@@ -58,7 +74,7 @@ The site is at **https://we-the-rebel-alliance.github.io/notion-plugin/**.
 |---|---|
 | Getting started | [Installation](docs/getting-started/installation.md), [Quick start](docs/getting-started/quickstart.md) |
 | Guides | [Access levels](docs/guides/access.md), [Troubleshooting](docs/guides/troubleshooting.md) |
-| Reference | [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Security](docs/security.md) |
+| Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Security](docs/security.md) |
 | Development | [Architecture](docs/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
 ## Development

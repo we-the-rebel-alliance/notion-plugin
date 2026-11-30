@@ -25,7 +25,7 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 | `test/unit/notice.test.ts` | the bundled licences in `NOTICE` |
 | `test/unit/probe.test.ts` | one identity read per alias and no content |
 | `test/unit/provider.test.ts` | alias to server to MCP tool, the error mapping and the `notion-search` answer parser |
-| `test/unit/repository-style.test.ts` | the README's sections, the docs site, the workflows, every relative link and the standard's legacy words |
+| `test/unit/repository-style.test.ts` | the README's sections and contract, the docs site, the workflows, every relative link and the standard's legacy words |
 | `test/unit/skills.test.ts` | the shipped skills, their YAML and the setup transform |
 | `test/unit/status.test.ts` | the per-alias state, the next step and the redaction |
 | `test/unit/watch.test.ts` | the `account` bus watcher and the identity cache it clears |
