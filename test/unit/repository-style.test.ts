@@ -32,7 +32,14 @@ function prose(text: string): string {
     .replace(/`[^`\n]*`/g, "")
 }
 
-const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
+const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
+
+/** The README's contract section, with fences and comments removed but code spans kept. */
+function contractSection(text: string): string | undefined {
+  const body = text.replace(/(```|~~~).*?\1/gs, "").replace(/<!--.*?-->/gs, "")
+  return /^##\s+Contract\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(body)?.[1]
+}
 
 // The standard's legacy words that this repository may name, as scripts/repository-check matches them, plus the
 // README's own ban on history. The other products' names are left to the organisation's own check, because a plugin is
@@ -89,6 +96,22 @@ describe("repository style", () => {
     const title = /^#\s+(.+)$/m.exec(text)
     expect(title).not.toBeNull()
     expect(title?.[1] ?? "").not.toContain("@")
+  })
+
+  test("the contract is five labelled lines in the README and the docs site carries it in full", () => {
+    const section = contractSection(read("README.md"))
+    expect(section).toBeDefined()
+    const lines = [...(section ?? "").matchAll(/^\s*[-*]\s+\*\*(.+?):\*\*(.*)$/gm)].map((match) => ({
+      label: match[1]?.trim() ?? "",
+      text: match[2]?.trim() ?? "",
+    }))
+    expect(lines.map((line) => line.label)).toEqual(CONTRACT)
+    for (const line of lines) expect(line.text).not.toBe("")
+
+    expect(exists("docs/reference/contract.md")).toBe(true)
+    const page = read("docs/reference/contract.md")
+    for (const label of CONTRACT) expect(page).toContain(`**${label}:**`)
+    expect(read("mkdocs.yml")).toContain("reference/contract.md")
   })
 
   test("no legacy word appears in the metadata files or in docs/", () => {

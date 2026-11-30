@@ -27,6 +27,7 @@ see, and the plugin stores no page content.
 
 | Goal | Page |
 |---|---|
+| Read what this repository is for and where it ends | [Contract](reference/contract.md) |
 | Install the plugin and sign in | [Installation](getting-started/installation.md) |
 | Read a page and a page of edits | [Quick start](getting-started/quickstart.md) |
 | Choose an access level | [Access levels](guides/access.md) |
