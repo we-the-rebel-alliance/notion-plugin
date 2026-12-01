@@ -1,0 +1,46 @@
+// Supply chain: no copy of cross-spawn in the lockfile sits inside GHSA-ghv9-86vm-4v8m (>=7.0.0 <7.1.0), the critical
+// command injection on Windows fixed in 7.1.0. The host's own package pins 7.0.6 exactly, so package.json's override
+// sets every copy to 7.1.2; the test fails when a lockfile regeneration brings a copy back below the fix.
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { describe, expect, test } from "vitest"
+
+const root = fileURLToPath(new URL("../../", import.meta.url))
+const read = (path: string): unknown => JSON.parse(readFileSync(join(root, path), "utf8"))
+
+const PACKAGE = "cross-spawn"
+const FIXED = "7.1.2"
+
+/** The advisory covers >=7.0.0 <7.1.0, so 7.1's minor and every later major are past it. */
+function pastAdvisory(version: string): boolean {
+  const [major = 0, minor = 0] = version.split(".").map(Number)
+  return major > 7 || (major === 7 && minor >= 1)
+}
+
+interface Manifest {
+  overrides?: Record<string, string>
+}
+
+interface Lockfile {
+  packages: Record<string, { version?: string }>
+}
+
+describe("the lockfile's cross-spawn", () => {
+  test("the override pins the copy past the advisory", () => {
+    const manifest = read("package.json") as Manifest
+    expect(manifest.overrides).toEqual({ [PACKAGE]: FIXED })
+    expect(pastAdvisory(FIXED)).toBe(true)
+  })
+
+  test("every copy in the lockfile is past the advisory", () => {
+    const lockfile = read("package-lock.json") as Lockfile
+    const copies = Object.entries(lockfile.packages)
+      .filter(([path]) => path === `node_modules/${PACKAGE}` || path.endsWith(`/node_modules/${PACKAGE}`))
+      .map(([path, entry]) => ({ path, version: entry.version ?? "" }))
+    // The override exists to move this copy, so a lockfile that lost it has also lost the reason for the override.
+    expect(copies.length).toBeGreaterThan(0)
+    const below = copies.filter((copy) => !pastAdvisory(copy.version)).map((copy) => `${copy.path} ${copy.version}`)
+    expect(below).toEqual([])
+  })
+})
