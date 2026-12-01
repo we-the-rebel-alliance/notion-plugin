@@ -1,9 +1,19 @@
-import { existsSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, test } from "vitest"
+import { afterAll, describe, expect, test } from "vitest"
 import { createHost } from "@we-the-rebel-alliance/plugin-contract/kit"
 
 const root = join(import.meta.dirname, "..", "..")
+const dataHome = mkdtempSync(join(tmpdir(), "notion-host-"))
+const previousDataHome = process.env["XDG_DATA_HOME"]
+process.env["XDG_DATA_HOME"] = dataHome
+
+afterAll(() => {
+  if (previousDataHome === undefined) delete process.env["XDG_DATA_HOME"]
+  else process.env["XDG_DATA_HOME"] = previousDataHome
+  rmSync(dataHome, { recursive: true, force: true })
+})
 
 describe("the built plugin on the real OpenCode 2.4.1 host", () => {
   test("registers two aliases, refuses a missing and an unknown account, and answers status", async () => {

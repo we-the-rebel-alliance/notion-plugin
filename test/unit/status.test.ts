@@ -1,8 +1,38 @@
-import { describe, expect, test } from "vitest"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterAll, describe, expect, test } from "vitest"
 import { createStatus, formatStatus } from "../../src/handlers/status.ts"
 import { identities } from "../../src/provider/identity.ts"
 import { manifest } from "../../src/manifest.ts"
 import { methodCall } from "../support/call.ts"
+
+const dataHome = mkdtempSync(join(tmpdir(), "notion-status-"))
+const previousDataHome = process.env["XDG_DATA_HOME"]
+process.env["XDG_DATA_HOME"] = dataHome
+const eventLog = join(dataHome, "opencode", "plugin-data", "notion", "events.jsonl")
+
+afterAll(() => {
+  if (previousDataHome === undefined) delete process.env["XDG_DATA_HOME"]
+  else process.env["XDG_DATA_HOME"] = previousDataHome
+  rmSync(dataHome, { recursive: true, force: true })
+})
+
+/** The events the recorder has written so far, in order. */
+function writtenEvents(): { type: string; data: Record<string, { value: unknown }> }[] {
+  try {
+    return readFileSync(eventLog, "utf8")
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line) as { type: string; data: Record<string, { value: unknown }> })
+  } catch {
+    return []
+  }
+}
+
+/** One event as the test reads it: its type, and the alias its data names. */
+const accountEvents = (events: { type: string; data: Record<string, { value: unknown }> }[]) =>
+  events.map((event) => [event.type, event.data["account"]?.value])
 
 const statusFor = (servers: { name: string; status: { status: string; error?: string } }[]) => {
   const cache = identities()
@@ -37,6 +67,40 @@ describe("status", () => {
     expect(answer.accounts[0]?.owner?.orgs?.[0]).toEqual({ id: "notion-workspace:ws-work", label: "Northwind Studio" })
     expect(answer.unguardedAgents).toEqual(["plan"])
     expect(answer.nextStep).toMatch(/Sign in/)
+  })
+
+  test("writes one account event for a change, and nothing for a status that repeats", async () => {
+    let servers = [
+      { name: "notion-work", status: { status: "connected" } },
+      { name: "notion-personal", status: { status: "needs_auth" } },
+    ]
+    const cache = identities()
+    const status = createStatus({
+      manifest,
+      version: "0.0.0",
+      hostVersion: "2.4.1",
+      aliases: ["work", "personal"],
+      problems: [],
+      mcp: { list: async () => ({ data: servers }) } as never,
+      identities: cache,
+    })
+    const before = writtenEvents().length
+
+    await status.read({ ok: true, agents: [] })
+    expect(accountEvents(writtenEvents().slice(before))).toEqual([
+      ["account.signed_in.v1", "work"],
+      ["account.needs_sign_in.v1", "personal"],
+    ])
+
+    await status.read({ ok: true, agents: [] })
+    expect(writtenEvents()).toHaveLength(before + 2)
+
+    servers = [
+      { name: "notion-work", status: { status: "needs_auth" } },
+      { name: "notion-personal", status: { status: "needs_auth" } },
+    ]
+    await status.read({ ok: true, agents: [] })
+    expect(accountEvents(writtenEvents().slice(before + 2))).toEqual([["account.signed_out.v1", "work"]])
   })
 
   test("a failed server is an error for its alias; a server that never registered asks for a sign-in", async () => {

@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode/plugin"
 import {
   STATUS_SCHEMA,
   accountStatuses,
+  createAccountTelemetry,
   redactReason,
   statusAnswer,
   type AccountProfile,
@@ -83,6 +84,7 @@ export interface StatusReader {
  */
 export function createStatus(deps: StatusDeps): StatusReader {
   const profiles: readonly AccountProfile[] = deps.aliases.map((alias) => ({ alias }))
+  const telemetry = createAccountTelemetry(deps.manifest, { version: deps.version })
   const read = async (unguardedAgents: UnguardedAgentsResult): Promise<StatusAnswer> => {
     const problems = [...deps.problems]
     let accounts: readonly AccountStatus[]
@@ -93,6 +95,8 @@ export function createStatus(deps: StatusDeps): StatusReader {
       problems.push(problemLine(`UNAVAILABLE: the account states could not be read (${reason}). Next step: restart OpenCode and run /notion status again.`))
       accounts = accountStatuses(profiles, {})
     }
+    // The one recorder writes a change for each account, and nothing for a state that repeats.
+    telemetry.record(accounts)
     return statusAnswer({
       manifest: deps.manifest,
       version: deps.version,
