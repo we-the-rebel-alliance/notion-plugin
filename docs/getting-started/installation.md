@@ -13,16 +13,16 @@
 Install from a release tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.1
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.2
 ```
 
-The current release is `v0.0.1`; a later release pins its own tag. Start a new OpenCode session after the install.
+The current release is `v0.0.2`; a later release pins its own tag. Start a new OpenCode session after the install.
 
 In `opencode.json`, the same entry is:
 
 ```json
 {
-  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.1"]
+  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.2"]
 }
 ```
 
@@ -32,7 +32,7 @@ Set options with the object form:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.1",
+      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.2",
       "options": { "access": "ask-changes", "accounts": { "work": {}, "personal": {} } }
     }
   ]

@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/notion-plugin",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "description": "Gives an OpenCode agent Notion's pages, databases, comments, files and calendar through Notion's MCP server, with one account per alias and a normalised page-edit listing.",
   "keywords": [
