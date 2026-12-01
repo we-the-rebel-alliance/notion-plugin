@@ -44,7 +44,7 @@ describe("the built plugin on the real OpenCode 2.4.1 host", () => {
       if (!status.ok) return
       const answer = status.output as { name: string; version: string; host: { version: string; range: string }; accounts: { alias: string }[]; state: string }
       expect(answer.name).toBe("notion")
-      expect(answer.version).toBe("0.0.1")
+      expect(answer.version).toBe("0.0.2")
       expect(answer.host).toMatchObject({ version: "2.4.1", range: ">=2.4.1 <2.5.0" })
       expect(answer.accounts.map((account) => account.alias)).toEqual(["work", "personal"])
     } finally {
