@@ -35,4 +35,5 @@ repository, which is a repository setting.
 ## Release
 
 `.github/workflows/release.yml` runs on a `v*` tag. It checks that the tag names the version in `package.json`, runs the
-gate, packs the release files and creates the GitHub release. [Release](release.md) has the steps.
+gate, packs the release files, checks them against `SHA256SUMS` and creates the GitHub release. [Release](release.md)
+has the steps. Each sum names its file by bare name, so the check passes in a folder a person downloads.
