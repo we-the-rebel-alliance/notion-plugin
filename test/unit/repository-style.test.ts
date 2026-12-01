@@ -3,7 +3,18 @@
 // Pages workflow held to the default branch, every relative link resolving, and none of the standard's legacy words in
 // prose. A published package named as its identifier in code formatting is allowed, so prose() removes inline code
 // before the legacy words are matched.
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
@@ -78,11 +89,35 @@ function needsOf(job: Job): string[] {
   return typeof needs === "string" ? [needs] : [...needs]
 }
 
+/** A workflow file, parsed. */
+const workflow = (path: string): Workflow => parseYaml(read(path)) as Workflow
+
 /** A named job, or a failed test when the workflow does not declare it. */
 function job(workflow: Workflow, name: string): Job {
   const found = workflow.jobs?.[name]
   if (found === undefined) throw new Error(`the workflow has a ${name} job`)
   return found
+}
+
+/** The `run` scripts of a workflow's steps, in order across its jobs. */
+function stepScripts(path: string): string[] {
+  return Object.values(workflow(path).jobs ?? {}).flatMap((job) =>
+    (job?.steps ?? []).map((step) => {
+      const run = (step as { readonly run?: unknown }).run
+      return typeof run === "string" ? run : ""
+    }),
+  )
+}
+
+/** The first step script and trimmed line that match the pattern, with the script's place in the workflow. */
+function findLine(path: string, pattern: RegExp): { readonly at: number; readonly line: string } | undefined {
+  const scripts = stepScripts(path)
+  for (const [at, script] of scripts.entries()) {
+    for (const line of script.split("\n")) {
+      if (pattern.test(line.trim())) return { at, line: line.trim() }
+    }
+  }
+  return undefined
 }
 
 describe("repository style", () => {
@@ -210,6 +245,43 @@ describe("repository style", () => {
     // A manual run from another branch builds the site; it must not publish it.
     expect(deploy.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
     expect(workflow.on?.push?.branches).toContain("master")
+  })
+
+  test("the Release's SHA256SUMS names bare files, so sha256sum -c passes on a download", () => {
+    const write = findLine(".github/workflows/release.yml", /sha256sum\b.*> .*SHA256SUMS\)?$/)
+    expect(write, "release.yml writes no SHA256SUMS").toBeDefined()
+    expect(write?.line, "release.yml writes SHA256SUMS with a folder in each name").toBe(
+      "(cd release && sha256sum ./*.tgz ./conformance.json > SHA256SUMS)",
+    )
+    const check = findLine(".github/workflows/release.yml", /sha256sum -c SHA256SUMS\)?$/)
+    expect(check, "release.yml does not check SHA256SUMS").toBeDefined()
+    expect(check?.line, "release.yml checks SHA256SUMS somewhere else").toBe("(cd release && sha256sum -c SHA256SUMS)")
+    expect(check?.at, "release.yml checks SHA256SUMS before it writes them").toBeGreaterThan(write?.at ?? -1)
+
+    const directory = mkdtempSync(join(tmpdir(), "release-sums-"))
+    const download = mkdtempSync(join(tmpdir(), "release-download-"))
+    try {
+      mkdirSync(join(directory, "release"))
+      writeFileSync(join(directory, "release", "example-0.0.0.tgz"), "the tarball")
+      writeFileSync(join(directory, "release", "conformance.json"), "{}\n")
+      execFileSync("bash", ["-c", `set -euo pipefail\n${write?.line}\n${check?.line}`], {
+        cwd: directory,
+        stdio: "pipe",
+      })
+      const sums = readFileSync(join(directory, "release", "SHA256SUMS"), "utf8").trim().split("\n")
+      expect(sums.length, "SHA256SUMS does not name both release files").toBe(2)
+      for (const line of sums) {
+        const name = line.split(/\s+/).slice(1).join(" ")
+        expect(name, `SHA256SUMS names ${name}, not a file beside it`).toMatch(/^\.\/[^/]+$/)
+      }
+      for (const file of ["example-0.0.0.tgz", "conformance.json", "SHA256SUMS"]) {
+        copyFileSync(join(directory, "release", file), join(download, file))
+      }
+      execFileSync("sha256sum", ["-c", "SHA256SUMS"], { cwd: download, stdio: "pipe" })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+      rmSync(download, { recursive: true, force: true })
+    }
   })
 
   test("every relative link in the README and in docs/ resolves", () => {
