@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, test } from "vitest"
+import { afterAll, describe, expect, test } from "vitest"
 import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
 import { manifest, PACKAGE } from "../../src/manifest.ts"
@@ -17,6 +18,15 @@ import { createFakeTools } from "../support/fake-tools.ts"
 const root = join(import.meta.dirname, "..", "..")
 const fixturePath = join(root, "fixtures", "conformance.json")
 const aliases = ["work", "personal"] as const
+const dataHome = mkdtempSync(join(tmpdir(), "notion-fixture-"))
+const previousDataHome = process.env["XDG_DATA_HOME"]
+process.env["XDG_DATA_HOME"] = dataHome
+
+afterAll(() => {
+  if (previousDataHome === undefined) delete process.env["XDG_DATA_HOME"]
+  else process.env["XDG_DATA_HOME"] = previousDataHome
+  rmSync(dataHome, { recursive: true, force: true })
+})
 
 async function recorded() {
   const fake = createFakeTools({ workspaces: WORKSPACES })
