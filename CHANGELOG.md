@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.1 (2026-12-01)
+
+The plugin's code is unchanged.
+
+- `README.md`: the repository standard's sections, the repository's contract, its highlights and a 30-second start,
+  with the install line pinned to `v0.0.1`.
+
 ## 0.0.0 (2026-11-25)
 
 The first release, on plugin-contract v0.0.0 and the plugin standard.
