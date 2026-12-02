@@ -32,13 +32,14 @@ git push origin v0.0.x
 
 ## What the tag does
 
-`.github/workflows/release.yml` runs on the tag:
+`.github/workflows/release.yml` calls the organisation's reusable plugin release, which:
 
-1. it checks that the tag names the version in `package.json`;
-2. it runs `npm run check`, the whole gate;
-3. it packs the release files: the tarball, `conformance.json` from `plugin-kit check`, and `SHA256SUMS`;
-4. it checks the files against `SHA256SUMS`;
-5. it creates the GitHub release with those files and generated notes.
+1. checks that the tag is on `master` and names the version in `package.json`;
+2. installs the dev tooling from the lockfile;
+3. writes `conformance.json` from the committed `dist/`;
+4. packs the release files: the tarball and the conformance report;
+5. writes bare-filename `SHA256SUMS` and checks the files against it;
+6. creates the non-draft GitHub release with those files and generated notes.
 
 Each sum names its file by bare name, so `sha256sum -c SHA256SUMS` passes in a folder a person downloads.
 

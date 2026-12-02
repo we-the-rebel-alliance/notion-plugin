@@ -3,18 +3,7 @@
 // Pages workflow held to the default branch, every relative link resolving, and none of the standard's legacy words in
 // prose. A published package named as its identifier in code formatting is allowed, so prose() removes inline code
 // before the legacy words are matched.
-import { execFileSync } from "node:child_process"
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
@@ -71,6 +60,10 @@ const HISTORY: readonly (readonly [RegExp, string])[] = [
 const METADATA = ["README.md", "mkdocs.yml", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md", "package.json"]
 
 interface Job {
+  readonly name?: string
+  readonly uses?: string
+  readonly with?: Record<string, unknown>
+  readonly permissions?: Record<string, string>
   readonly "runs-on"?: string
   readonly needs?: string | readonly string[]
   readonly if?: string
@@ -78,7 +71,12 @@ interface Job {
 }
 
 interface Workflow {
-  readonly on?: { readonly push?: { readonly branches?: readonly string[] } }
+  readonly on?: {
+    readonly push?: { readonly branches?: readonly string[]; readonly tags?: readonly string[] }
+    readonly pull_request?: unknown
+    readonly merge_group?: unknown
+    readonly workflow_dispatch?: unknown
+  }
   readonly jobs?: Record<string, Job | undefined>
 }
 
@@ -89,9 +87,6 @@ function needsOf(job: Job): string[] {
   return typeof needs === "string" ? [needs] : [...needs]
 }
 
-/** A workflow file, parsed. */
-const workflow = (path: string): Workflow => parseYaml(read(path)) as Workflow
-
 /** A named job, or a failed test when the workflow does not declare it. */
 function job(workflow: Workflow, name: string): Job {
   const found = workflow.jobs?.[name]
@@ -99,26 +94,9 @@ function job(workflow: Workflow, name: string): Job {
   return found
 }
 
-/** The `run` scripts of a workflow's steps, in order across its jobs. */
-function stepScripts(path: string): string[] {
-  return Object.values(workflow(path).jobs ?? {}).flatMap((job) =>
-    (job?.steps ?? []).map((step) => {
-      const run = (step as { readonly run?: unknown }).run
-      return typeof run === "string" ? run : ""
-    }),
-  )
-}
-
-/** The first step script and trimmed line that match the pattern, with the script's place in the workflow. */
-function findLine(path: string, pattern: RegExp): { readonly at: number; readonly line: string } | undefined {
-  const scripts = stepScripts(path)
-  for (const [at, script] of scripts.entries()) {
-    for (const line of script.split("\n")) {
-      if (pattern.test(line.trim())) return { at, line: line.trim() }
-    }
-  }
-  return undefined
-}
+/** The reviewed commit of the organisation's reusable workflows. */
+const REUSABLE = (file: string) =>
+  `we-the-rebel-alliance/.github/.github/workflows/${file}@494b0603415be54b4028b4c33e4f64b1a3d98266`
 
 describe("repository style", () => {
   test("the README has the standard's sections, in order, under a title that is not a package name", () => {
@@ -198,90 +176,52 @@ describe("repository style", () => {
     }
   })
 
-  test("the docs job builds the site on the public runner and the ci check needs it", () => {
+  test("ci calls the reusable plugin CI and keeps the required ci check", () => {
     const workflow = parseYaml(read(".github/workflows/ci.yml")) as Workflow
-    const docsJob = job(workflow, "docs")
-    expect(docsJob["runs-on"]).toBe("boxd-public")
-    expect(JSON.stringify(docsJob.steps)).toMatch(/mkdocs build --strict/)
-    expect(JSON.stringify(docsJob.steps)).toMatch(/docs\/requirements\.txt/)
+    const plugin = job(workflow, "plugin")
+    expect(plugin.uses).toBe(REUSABLE("reusable-plugin-ci.yml"))
+    expect(plugin.with?.runner).toBe("boxd-public")
+    expect(plugin.with?.install).toBe(true)
 
-    const checkJob = job(workflow, "check")
-    expect(checkJob["runs-on"]).toBe("boxd-public")
-    const steps = JSON.stringify(checkJob.steps)
-    for (const step of [
-      "npm run lint",
-      "npm run typecheck",
-      "npm run bundle && git diff --exit-code dist/",
-      "npx plugin-kit docs --check",
-      "npm test",
-      "npx plugin-kit check",
-      "npm run test:pack",
-    ]) {
-      expect(steps).toContain(step)
-    }
+    // The pack suite is the one step of the local gate the reusable does not run.
+    const pack = job(workflow, "pack")
+    expect(pack["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(pack.steps)).toContain("npm run test:pack")
 
     const aggregate = job(workflow, "ci")
-    expect(needsOf(aggregate).sort()).toEqual(["check", "docs"])
+    expect(aggregate.name).toBe("ci")
+    expect(needsOf(aggregate).sort()).toEqual(["pack", "plugin"])
     // Without this condition a failed needed job skips ci, and a skipped required check passes.
     expect(aggregate.if).toBe("always()")
-    const aggregateSteps = JSON.stringify(aggregate.steps)
-    expect(aggregateSteps).toContain("needs.docs.result")
-    expect(aggregateSteps).toContain("needs.check.result")
-    expect(aggregateSteps).toContain("exit 1")
+    expect(aggregate.steps).toBeDefined()
     // The names are not the guard: the step must compare each result with success and exit 1 on anything else.
     const aggregateText = read(".github/workflows/ci.yml")
-    expect(aggregateText).toMatch(/"\$DOCS_RESULT" != "success"/)
-    expect(aggregateText).toMatch(/"\$CHECK_RESULT" != "success"/)
-  })
+    expect(aggregateText).toMatch(/"\$PLUGIN_RESULT" != "success"/)
+    expect(aggregateText).toMatch(/"\$PACK_RESULT" != "success"/)
+    expect(aggregateText).toMatch(/exit 1/)
 
-  test("a second workflow publishes the site to GitHub Pages only on a push to master", () => {
-    const workflow = parseYaml(read(".github/workflows/docs.yml")) as Workflow
-    const build = job(workflow, "build")
-    expect(build["runs-on"]).toBe("boxd-public")
-    expect(JSON.stringify(build.steps)).toMatch(/mkdocs build --strict/)
-    expect(JSON.stringify(build.steps)).toMatch(/upload-pages-artifact/)
-    const deploy = job(workflow, "deploy")
-    expect(needsOf(deploy)).toEqual(["build"])
-    // A manual run from another branch builds the site; it must not publish it.
-    expect(deploy.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
+    expect(workflow.on?.pull_request).toBeDefined()
     expect(workflow.on?.push?.branches).toContain("master")
+    expect(workflow.on?.merge_group).toBeDefined()
   })
 
-  test("the Release's SHA256SUMS names bare files, so sha256sum -c passes on a download", () => {
-    const write = findLine(".github/workflows/release.yml", /sha256sum\b.*> .*SHA256SUMS\)?$/)
-    expect(write, "release.yml writes no SHA256SUMS").toBeDefined()
-    expect(write?.line, "release.yml writes SHA256SUMS with a folder in each name").toBe(
-      "(cd release && sha256sum ./*.tgz ./conformance.json > SHA256SUMS)",
-    )
-    const check = findLine(".github/workflows/release.yml", /sha256sum -c SHA256SUMS\)?$/)
-    expect(check, "release.yml does not check SHA256SUMS").toBeDefined()
-    expect(check?.line, "release.yml checks SHA256SUMS somewhere else").toBe("(cd release && sha256sum -c SHA256SUMS)")
-    expect(check?.at, "release.yml checks SHA256SUMS before it writes them").toBeGreaterThan(write?.at ?? -1)
+  test("the docs workflow calls the reusable Pages publish on a push to master", () => {
+    const workflow = parseYaml(read(".github/workflows/docs.yml")) as Workflow
+    const pages = job(workflow, "pages")
+    expect(pages.uses).toBe(REUSABLE("reusable-docs-publish.yml"))
+    expect(pages.with?.runner).toBe("boxd-public")
+    expect(pages.permissions).toMatchObject({ pages: "write", "id-token": "write" })
+    expect(workflow.on?.push?.branches).toContain("master")
+    expect(workflow.on?.workflow_dispatch).toBeDefined()
+  })
 
-    const directory = mkdtempSync(join(tmpdir(), "release-sums-"))
-    const download = mkdtempSync(join(tmpdir(), "release-download-"))
-    try {
-      mkdirSync(join(directory, "release"))
-      writeFileSync(join(directory, "release", "example-0.0.0.tgz"), "the tarball")
-      writeFileSync(join(directory, "release", "conformance.json"), "{}\n")
-      execFileSync("bash", ["-c", `set -euo pipefail\n${write?.line}\n${check?.line}`], {
-        cwd: directory,
-        stdio: "pipe",
-      })
-      const sums = readFileSync(join(directory, "release", "SHA256SUMS"), "utf8").trim().split("\n")
-      expect(sums.length, "SHA256SUMS does not name both release files").toBe(2)
-      for (const line of sums) {
-        const name = line.split(/\s+/).slice(1).join(" ")
-        expect(name, `SHA256SUMS names ${name}, not a file beside it`).toMatch(/^\.\/[^/]+$/)
-      }
-      for (const file of ["example-0.0.0.tgz", "conformance.json", "SHA256SUMS"]) {
-        copyFileSync(join(directory, "release", file), join(download, file))
-      }
-      execFileSync("sha256sum", ["-c", "SHA256SUMS"], { cwd: download, stdio: "pipe" })
-    } finally {
-      rmSync(directory, { recursive: true, force: true })
-      rmSync(download, { recursive: true, force: true })
-    }
+  test("the release workflow calls the reusable plugin release with a write token", () => {
+    const workflow = parseYaml(read(".github/workflows/release.yml")) as Workflow
+    const release = job(workflow, "release")
+    expect(release.uses).toBe(REUSABLE("reusable-plugin-release.yml"))
+    expect(release.with?.runner).toBe("boxd-public")
+    expect(release.permissions).toMatchObject({ contents: "write" })
+    expect(workflow.on?.push?.tags).toContain("v*")
   })
 
   test("every relative link in the README and in docs/ resolves", () => {

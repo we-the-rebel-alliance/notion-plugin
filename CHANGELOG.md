@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.6 (2026-12-02)
+
+The repository moves onto the organisation's reusable workflows and the template baseline.
+
+- **CI:** `ci.yml` calls the reusable plugin CI, with actionlint, the docs build and the OpenCode install, and keeps
+  the pack suite as its own job. The required `ci` check needs both and fails closed.
+- **Release:** `release.yml` calls the reusable plugin release: bare-filename `SHA256SUMS`, the tag-on-`master` and
+  `v${version}` checks, and a non-draft GitHub release from the committed `dist/`.
+- **Docs:** `docs.yml` calls the reusable Pages publish.
+- **Repository:** the organisation defaults copied here are gone, and the contract resolves over `git+https`.
+
 ## 0.0.2 (2026-12-01)
 
 Account state changes now reach the local log, through plugin-contract v0.1.1; no method, option or answer changes.

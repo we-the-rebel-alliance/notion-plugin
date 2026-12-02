@@ -1,39 +1,31 @@
 # CI
 
-Every check runs in `.github/workflows/ci.yml` on the organisation's `boxd-public` runner, because the repository is
-public. The `ci` job is the one required check on `master`, and it fails closed.
+Every check runs on the organisation's `boxd-public` runner, because the repository is public.
+`.github/workflows/ci.yml` calls the organisation's reusable plugin CI, pinned to the reviewed commit, and adds the one
+job the reusable does not run. The `ci` job is the one required check on `master`, and it fails closed.
 
 ## The jobs
 
 | Job | What it does |
 |---|---|
-| `docs` | Builds the docs site with `mkdocs build --strict` and the pinned `docs/requirements.txt`. |
-| `check` | Installs Node 24, fetches the contract over HTTPS, and runs the whole gate. |
-| `ci` | Needs `docs` and `check`, runs with `if: always()`, and fails unless both succeeded. |
+| `plugin` | Calls the reusable plugin CI: lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the docs drift check, the docs build, actionlint and the OpenCode install. |
+| `pack` | Runs `npm run test:pack`, the pack suite the reusable does not run. |
+| `ci` | Needs `plugin` and `pack`, runs with `if: always()`, and fails unless both succeeded. |
 
-A skipped job never passes the required check. The `ci` aggregate always runs and compares each needed job's result, so
-a failed or skipped `docs` or `check` fails `ci` too.
+A called workflow reports its checks as `<caller> / <callee>`, such as `plugin / check`; the top-level job keeps the
+exact name `ci` that the ruleset requires. A skipped job never passes the required check, because the aggregate always
+runs and compares each needed job's result.
 
-The `check` job:
-
-- checks out the repository and installs Node 24;
-- points the contract's Git dependency at HTTPS, because a runner has no SSH key;
-- runs `npm ci --ignore-scripts`;
-- runs `npm run lint`, `npm run typecheck`, a bundle that must leave `dist/` unchanged, `plugin-kit docs --check`,
-  `npm test`, `plugin-kit check` and `npm run test:pack`.
-
-`npm run check` runs the same steps in the same order locally. A pull request from a fork waits for approval before the
-jobs run.
+`npm run check` runs the whole gate locally. A pull request from a fork waits for approval before the jobs run.
 
 ## The site
 
-`.github/workflows/docs.yml` builds the site and publishes it to GitHub Pages on a push to `master`. The `deploy` job
-runs only when the event is a push and the ref is `refs/heads/master`; it needs `build` and runs in the `github-pages`
-environment. A manual run from another branch builds the site without publishing it. Pages must be on for the
-repository, which is a repository setting.
+`.github/workflows/docs.yml` calls the organisation's reusable Pages publish on a push to `master` and on a manual run.
+The reusable deploy runs only when the event is a push and the ref is `refs/heads/master`, so a manual run from another
+branch builds the site without publishing it. Pages must be on for the repository, which is a repository setting.
 
 ## Release
 
-`.github/workflows/release.yml` runs on a `v*` tag. It checks that the tag names the version in `package.json`, runs the
-gate, packs the release files, checks them against `SHA256SUMS` and creates the GitHub release. [Release](release.md)
-has the steps. Each sum names its file by bare name, so the check passes in a folder a person downloads.
+`.github/workflows/release.yml` calls the organisation's reusable plugin release on a `v*` tag. It checks that the tag
+is on `master` and names the version in `package.json`, builds the release files from the committed `dist/`, checks
+them against bare-filename `SHA256SUMS` and publishes a non-draft GitHub release. [Release](release.md) has the steps.

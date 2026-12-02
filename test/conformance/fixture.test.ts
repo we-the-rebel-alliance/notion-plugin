@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
 import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
-import { manifest, PACKAGE } from "../../src/manifest.ts"
+import { manifest, PACKAGE, version } from "../../src/manifest.ts"
 import { createStatus } from "../../src/handlers/status.ts"
 import { eventsHandler } from "../../src/handlers/events.ts"
 import { probeHandler } from "../../src/handlers/probe.ts"
@@ -32,7 +32,7 @@ async function recorded() {
   const fake = createFakeTools({ workspaces: WORKSPACES })
   const provider = createProvider({ tool: fake.tool, mcp: fake.mcp, owned: () => true })
   const cache = identities()
-  const status = createStatus({ manifest, version: "0.0.2", hostVersion: "2.4.1", aliases, problems: [], mcp: fake.mcp, identities: cache })
+  const status = createStatus({ manifest, version, hostVersion: "2.4.1", aliases, problems: [], mcp: fake.mcp, identities: cache })
   const handlers = {
     status: status.handler,
     probe: probeHandler(provider, cache),
