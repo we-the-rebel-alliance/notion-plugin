@@ -1,16 +1,13 @@
 # Contributing
 
 Read [AGENTS.md](AGENTS.md) first: it lists the repository rules and the layout. The plugin follows the
-[plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/plugin-standard.md).
+[plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md).
 
 ## Set up
 
 Node.js 24 is required; the real host test uses `@opencode/sdk` 2.4.1, which needs it.
 
-The lockfile records the contract dependency as `git+ssh`, and a runner or a fresh checkout has no key. Rewrite it to HTTPS first:
-
 ```sh
-git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
 npm ci --ignore-scripts
 npm run check
 ```
@@ -22,8 +19,9 @@ ports.
 
 Shortcuts: `npm run typecheck`, `npm run bundle`, `npm test`, `npm run test:pack`, `npm run lint`, `npm run docs`.
 
-CI runs the same steps in the `check` job and builds the docs site in the `docs` job; the required `ci` check needs
-both. `dist/` is generated and committed; CI bundles it again and fails when the committed copy is stale.
+CI calls the organisation's reusable plugin CI, which runs the same gate except the pack suite and also builds the docs
+site; the pack suite is its own job, and the required `ci` check needs both. `dist/` is generated and committed; CI
+bundles it again and fails when the committed copy is stale.
 
 ## The docs site
 

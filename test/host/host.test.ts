@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
 import { createHost } from "@we-the-rebel-alliance/plugin-contract/kit"
 
 const root = join(import.meta.dirname, "..", "..")
+const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version
 const dataHome = mkdtempSync(join(tmpdir(), "notion-host-"))
 const previousDataHome = process.env["XDG_DATA_HOME"]
 process.env["XDG_DATA_HOME"] = dataHome
@@ -44,7 +45,7 @@ describe("the built plugin on the real OpenCode 2.4.1 host", () => {
       if (!status.ok) return
       const answer = status.output as { name: string; version: string; host: { version: string; range: string }; accounts: { alias: string }[]; state: string }
       expect(answer.name).toBe("notion")
-      expect(answer.version).toBe("0.0.2")
+      expect(answer.version).toBe(version)
       expect(answer.host).toMatchObject({ version: "2.4.1", range: ">=2.4.1 <2.5.0" })
       expect(answer.accounts.map((account) => account.alias)).toEqual(["work", "personal"])
     } finally {

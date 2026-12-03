@@ -1,9 +1,9 @@
 # AGENTS.md: Notion plugin (`notion`)
 
 For agents working in this repository. Read it fully before changing anything. The plugin follows
-[the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/plugin-standard.md) and
-[the contract](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/contract.md); where this file is
-silent, they decide.
+[the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md)
+and [the contract](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/contract.md);
+where this file is silent, they decide.
 
 ## What this plugin is
 
@@ -27,7 +27,7 @@ goes through OpenCode's executor for the alias's MCP server.
 
 | Command | Does |
 |---|---|
-| `npm ci` | installs dev tooling only; there are no runtime dependencies. The lockfile records the contract as `git+ssh`, so run `git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"` first |
+| `npm ci` | installs dev tooling only; there are no runtime dependencies |
 | `npm run check` | the full gate: lint, typecheck, bundle and `dist/` drift, docs drift, unit, conformance, host, pack |
 | `python3 -m venv .cache/docs-venv && .cache/docs-venv/bin/pip install -r docs/requirements.txt` | installs the docs site's pinned dependencies |
 | `.cache/docs-venv/bin/mkdocs build --strict` | builds the docs site as the `docs` job does |
@@ -107,7 +107,7 @@ fixtures/conformance.json  the one conformance fixture
 The MkDocs site is `mkdocs.yml` and `docs/`: an index, getting started, guides, the reference pages (capabilities,
 configuration, accounts, automations, security, architecture) and development. Every page is in the `nav`, and every
 relative link resolves, because `mkdocs build --strict` fails on one that does not;
-`test/unit/repository-style.test.ts` holds both. CI builds the site in the `docs` job, and
+`test/unit/repository-style.test.ts` holds both. The reusable CI builds the site in its `docs` job, and
 `.github/workflows/docs.yml` publishes it to GitHub Pages on a push to `master`. The contract's required doc files keep
 their paths: `docs/capabilities.md`, `docs/configuration.md`, `docs/accounts.md` and `docs/automations.md`.
 
