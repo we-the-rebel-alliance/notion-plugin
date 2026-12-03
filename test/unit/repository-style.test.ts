@@ -210,7 +210,7 @@ describe("repository style", () => {
     const pages = job(workflow, "pages")
     expect(pages.uses).toBe(REUSABLE("reusable-docs-publish.yml"))
     expect(pages.with?.runner).toBe("boxd-public")
-    expect(pages.permissions).toMatchObject({ pages: "write", "id-token": "write" })
+    expect(pages.permissions).toMatchObject({ contents: "read", pages: "write", "id-token": "write" })
     expect(workflow.on?.push?.branches).toContain("master")
     expect(workflow.on?.workflow_dispatch).toBeDefined()
   })

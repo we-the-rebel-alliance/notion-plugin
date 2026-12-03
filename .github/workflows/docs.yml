@@ -16,7 +16,10 @@ permissions:
 jobs:
   pages:
     name: pages
+    # The called workflow checks out the repository before it builds and deploys, so the job grants contents read as
+    # well. A called workflow cannot hold more than its caller grants.
     permissions:
+      contents: read
       pages: write
       id-token: write
     uses: we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
