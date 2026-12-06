@@ -3,8 +3,10 @@ name: ci
 # The required check is the `ci` job below, and it fails closed. The `plugin` job calls the organisation's reusable
 # plugin CI, pinned to the commit we reviewed: it runs lint, typecheck, the committed bundle, the tests, plugin-kit's
 # conformance and docs checks, the docs build, actionlint and the OpenCode install. The reusable does not run the pack
-# suite, so `pack` runs it as its own job. The caller is not named `ci` because a called workflow reports its checks as
-# `<caller> / <callee>`; the top-level `ci` keeps the name the ruleset requires.
+# suite, so `pack` runs it as its own job. `docs` builds the site here as well, and `brand` runs the contract's
+# forbidden-name check, so the organisation's repository check sees both beside `ci`. The caller is not named `ci`
+# because a called workflow reports its checks as `<caller> / <callee>`; the top-level `ci` keeps the name the ruleset
+# requires.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
 #
@@ -30,6 +32,39 @@ jobs:
       runner: boxd-public
       install: true
 
+  docs:
+    name: docs
+    runs-on: boxd-public
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned docs tools
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/pip" install --disable-pip-version-check -r docs/requirements.txt
+          echo "$RUNNER_TEMP/docs/bin" >> "$GITHUB_PATH"
+      - name: Build the site
+        run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+
+  brand:
+    name: brand
+    runs-on: boxd-public
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: brand-check
+        run: sh scripts/check-brand.sh
+
   pack:
     name: pack
     runs-on: boxd-public
@@ -50,18 +85,20 @@ jobs:
     # Fail closed: a skipped job is not a pass for a required check, so the aggregate always runs and compares each
     # result.
     if: always()
-    needs: [plugin, pack]
+    needs: [plugin, docs, brand, pack]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:
       - name: Every job passed
         env:
           PLUGIN_RESULT: ${{ needs.plugin.result }}
+          DOCS_RESULT: ${{ needs.docs.result }}
+          BRAND_RESULT: ${{ needs.brand.result }}
           PACK_RESULT: ${{ needs.pack.result }}
         run: |
           set -euo pipefail
-          echo "plugin is $PLUGIN_RESULT and pack is $PACK_RESULT"
-          if [ "$PLUGIN_RESULT" != "success" ] || [ "$PACK_RESULT" != "success" ]; then
-            echo "plugin and pack must both succeed"
+          echo "plugin is $PLUGIN_RESULT, docs is $DOCS_RESULT, brand is $BRAND_RESULT and pack is $PACK_RESULT"
+          if [ "$PLUGIN_RESULT" != "success" ] || [ "$DOCS_RESULT" != "success" ] || [ "$BRAND_RESULT" != "success" ] || [ "$PACK_RESULT" != "success" ]; then
+            echo "plugin, docs, brand and pack must all succeed"
             exit 1
           fi

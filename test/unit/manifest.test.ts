@@ -9,8 +9,29 @@ import { manifest } from "../../src/manifest.ts"
 
 const root = join(import.meta.dirname, "..", "..")
 const classCount = (name: string) => Object.values(manifest.methods).filter((method) => method.class === name).length
+const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+  version: string
+  private?: boolean
+  publishConfig?: unknown
+}
 
 describe("the capabilities manifest", () => {
+  test("ships at 0.0.0, stays private and gives every write to Notion's server", () => {
+    expect(pkg.version).toBe("0.0.0")
+    expect(pkg.private).toBe(true)
+    expect(pkg.publishConfig).toBeUndefined()
+
+    // A tools-only plugin over a vendor's MCP server keeps `actions` empty (contract §6): the vendor's server owns
+    // every write, so the plugin has no preview and commit method for an action to name.
+    expect(manifest.actions).toEqual([])
+    const ownWrites = Object.entries(manifest.methods).filter(([name, method]) => !name.startsWith("mcp:") && method.class !== "read")
+    expect(ownWrites).toEqual([])
+    const writeClasses = new Set(["write", "send", "share", "delete", "admin"])
+    const written = Object.entries(manifest.methods).filter(([, method]) => writeClasses.has(method.class))
+    expect(written.length).toBeGreaterThan(0)
+    for (const [name] of written) expect(name.startsWith("mcp:")).toBe(true)
+  })
+
   test("validates, with the settled summary and host range", () => {
     expect(checkManifest(manifest)).toMatchObject({ ok: true })
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)

@@ -1,0 +1,8 @@
+# Labels the organisation's runners carry. A workflow may ask for one by name (decision 0025), and actionlint refuses
+# a label it does not know unless it is named here.
+self-hosted-runner:
+  labels:
+    - boxd
+    - boxd-public
+    - boxd-windows
+    - boxd-deploy
