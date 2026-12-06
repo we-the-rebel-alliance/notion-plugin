@@ -17,6 +17,8 @@ The plugin restarts its line at `0.0.0` on the organisation's plugin wave.
   a separate shared recall service, and page content is untrusted data.
 - Both skills, `notion` and `notion-write`, are registered at setup through `ctx.skill.transform`.
 - One RPC id `notion` carries every method, with the `/notion` command as the status view.
+- Contract: pinned to `plugin-contract` `v0.4.0`, the wave release with the action metadata, event schemas and package
+  rules.
 - Release: the organisation's reusable plugin release publishes a GitHub Release from the committed `dist/`, with
   bare-filename `SHA256SUMS` and no npm package.
 - Docs: the site sets code in OpenMono 1.001 and text in Inter 4.1, both self-hosted in `docs/fonts/` with their
