@@ -6,7 +6,7 @@ five lines.
 - **For:** people and teams who work in Notion from an OpenCode agent.
 - **Not for:** a shared memory across sessions and services; the recall service in `memory`, through `memory-plugin`,
   owns that.
-- **Publishes:** GitHub releases tagged `v<version>`, currently `v0.0.6`, with the packed tarball, its conformance
+- **Publishes:** GitHub releases tagged `v<version>`, currently `v0.0.0`, with the packed tarball, its conformance
   report and `SHA256SUMS`.
 - **Consumes:** `plugin-contract` `v0.1.1` at its pinned commit, OpenCode's plugin API `2.4.1` and Notion's MCP
   server.
@@ -39,7 +39,7 @@ and holds no credential.
 
 ## Publishes
 
-A release is a GitHub release on a tag `v<version>`, currently `v0.0.6`. Nothing is published to npm; a consumer pins
+A release is a GitHub release on a tag `v<version>`, currently `v0.0.0`. Nothing is published to npm; a consumer pins
 the tag.
 
 | Artefact | What it holds | Schema or API version |
@@ -51,7 +51,7 @@ the tag.
 Install a release with:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.6
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0
 ```
 
 A Git install does not update by itself: remove the tag you installed and add the next one.

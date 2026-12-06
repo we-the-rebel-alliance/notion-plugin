@@ -112,7 +112,7 @@ generated access rules, and one next step. It takes no account and makes no prov
 the same answer.
 
 `probe` reads `notion-get-self` through one alias's MCP server and answers the signed-in owner and the workspace as an
-organization, with `trust: "untrusted"`. It reads no page, database or comment.
+organisation, with `trust: "untrusted"`. It reads no page, database or comment.
 
 `events_list` reads `notion.pages`: the pages and databases the account edited or created, by their last edit. It
 searches with an empty query, `sort: "last_edited"`, a last-edited date range and one author filter
@@ -133,4 +133,6 @@ name, or sign in with the account whose tools you want. `notion-connector-search
 Notion, not Notion pages, so it asks even at `all`.
 
 No action is declared. Every write is one of Notion's pass-through tools, so the plugin has no preview or commit of its
-own; the vendor's server and OpenCode's rules own the call.
+own; the vendor's server and OpenCode's rules own the call. The pinned contract keeps `actions` empty for a tools-only
+plugin over a vendor's MCP server (§6), and every write-capable tool stays a `mcp:` row in Methods with its class and
+effect.

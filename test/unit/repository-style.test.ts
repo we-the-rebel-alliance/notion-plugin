@@ -3,6 +3,7 @@
 // Pages workflow held to the default branch, every relative link resolving, and none of the standard's legacy words in
 // prose. A published package named as its identifier in code formatting is allowed, so prose() removes inline code
 // before the legacy words are matched.
+import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -14,12 +15,26 @@ const docs = join(root, "docs")
 
 const read = (path: string) => readFileSync(join(root, path), "utf8")
 const exists = (path: string) => existsSync(join(root, path))
+const sha256 = (path: string) => createHash("sha256").update(readFileSync(join(root, path))).digest("hex")
 
-/** Every Markdown page under docs/, as a path relative to the repository root. */
+/** The self-hosted faces and the SHA-256 each attribution pins (decision 0040). */
+const OPENMONO: readonly (readonly [string, string])[] = [
+  ["Regular", "ad22946d643f79cd1e25e2df49f69b129ea9f720bdb9fb8019c1fa6a42894aa1"],
+  ["Italic", "d990e6fe61dcd5778e145165e3c2e8c413b4bcb042762ccaab85a150b26bf25d"],
+  ["SemiBold", "a1cd79ec9f6224e1bf867b9fb4af90360556ed81b35a60e73e4550a35c7efbfb"],
+  ["Bold", "7d1023ccfa1a01bf78d41198f9b34eccb872a89811812bbbfb9b63a67c9ad575"],
+]
+const INTER: readonly (readonly [string, string])[] = [
+  ["InterVariable", "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3"],
+  ["InterVariable-Italic", "e564f652916db6c139570fefb9524a77c4d48f30c92928de9db19b6b5c7a262a"],
+]
+
+/** Every Markdown page under docs/, as a path relative to the repository root. The font directories hold licences and
+ * attribution, not site pages, so they are not in the nav. */
 function pagesIn(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name)
-    if (entry.isDirectory()) return pagesIn(path)
+    if (entry.isDirectory()) return entry.name === "fonts" ? [] : pagesIn(path)
     return entry.name.endsWith(".md") ? [relative(root, path)] : []
   })
 }
@@ -145,6 +160,40 @@ describe("repository style", () => {
     expect(found).toEqual([])
   })
 
+  test("the site sets code in OpenMono and text in Inter, both self-hosted and pinned", () => {
+    expect(read("mkdocs.yml")).toMatch(/^\s{2}font: false$/m)
+
+    for (const [directory, faces] of [
+      ["openmono", OPENMONO],
+      ["inter", INTER],
+    ] as const) {
+      for (const [face, sum] of faces) {
+        const path = `docs/fonts/${directory}/${directory === "openmono" ? `OpenMono-${face}` : face}.woff2`
+        expect(exists(path)).toBe(true)
+        expect(sha256(path)).toBe(sum)
+      }
+      expect(exists(`docs/fonts/${directory}/OFL.txt`)).toBe(true)
+      expect(exists(`docs/fonts/${directory}/ATTRIBUTION.md`)).toBe(true)
+    }
+
+    const css = read("docs/stylesheets/extra.css")
+    expect(css).toContain('--md-code-font: "OpenMono"')
+    expect(css).toContain('--md-text-font: "Inter"')
+    for (const [face] of OPENMONO) expect(css).toContain(`url("../fonts/openmono/OpenMono-${face}.woff2")`)
+    for (const [face] of INTER) expect(css).toContain(`url("../fonts/inter/${face}.woff2")`)
+
+    expect(read("docs/fonts/openmono/ATTRIBUTION.md")).toContain("anomalyco/openmono")
+    expect(read("docs/fonts/inter/ATTRIBUTION.md")).toContain("rsms/inter")
+    expect(read("docs/fonts/openmono/OFL.txt")).toContain("SIL OPEN FONT LICENSE")
+    expect(read("docs/fonts/inter/OFL.txt")).toContain("SIL OPEN FONT LICENSE")
+
+    // No page, stylesheet or theme asks another host for a font.
+    const host = /fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net|fontsource/
+    for (const path of ["mkdocs.yml", "docs/stylesheets/extra.css", ...pagesIn(docs)]) {
+      expect(host.test(read(path))).toBe(false)
+    }
+  })
+
   test("the MkDocs site is Material, with every page in the nav and every requirement pinned", () => {
     expect(exists("mkdocs.yml")).toBe(true)
     expect(exists("docs/index.md")).toBe(true)
@@ -188,16 +237,25 @@ describe("repository style", () => {
     expect(pack["runs-on"]).toBe("boxd-public")
     expect(JSON.stringify(pack.steps)).toContain("npm run test:pack")
 
+    // The organisation's repository check reads the caller, so the docs build and the brand guard are their own jobs.
+    const docs = job(workflow, "docs")
+    expect(docs["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(docs.steps)).toContain("mkdocs build --strict")
+    const brand = job(workflow, "brand")
+    expect(brand["runs-on"]).toBe("boxd-public")
+    expect(JSON.stringify(brand.steps)).toContain("brand-check")
+
     const aggregate = job(workflow, "ci")
     expect(aggregate.name).toBe("ci")
-    expect(needsOf(aggregate).sort()).toEqual(["pack", "plugin"])
+    expect(needsOf(aggregate).sort()).toEqual(["brand", "docs", "pack", "plugin"])
     // Without this condition a failed needed job skips ci, and a skipped required check passes.
     expect(aggregate.if).toBe("always()")
     expect(aggregate.steps).toBeDefined()
     // The names are not the guard: the step must compare each result with success and exit 1 on anything else.
     const aggregateText = read(".github/workflows/ci.yml")
-    expect(aggregateText).toMatch(/"\$PLUGIN_RESULT" != "success"/)
-    expect(aggregateText).toMatch(/"\$PACK_RESULT" != "success"/)
+    for (const result of ["PLUGIN_RESULT", "DOCS_RESULT", "BRAND_RESULT", "PACK_RESULT"]) {
+      expect(aggregateText).toMatch(new RegExp(`"\\$${result}" != "success"`))
+    }
     expect(aggregateText).toMatch(/exit 1/)
 
     expect(workflow.on?.pull_request).toBeDefined()
