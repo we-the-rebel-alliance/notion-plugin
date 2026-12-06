@@ -244,6 +244,7 @@ describe("repository style", () => {
     const brand = job(workflow, "brand")
     expect(brand["runs-on"]).toBe("boxd-public")
     expect(JSON.stringify(brand.steps)).toContain("brand-check")
+    expect(JSON.stringify(brand.steps)).toContain("scripts/check-brand.sh")
 
     const aggregate = job(workflow, "ci")
     expect(aggregate.name).toBe("ci")
@@ -263,12 +264,21 @@ describe("repository style", () => {
     expect(workflow.on?.merge_group).toBeDefined()
   })
 
-  test("the docs workflow calls the reusable Pages publish on a push to master", () => {
+  test("the docs workflow builds the site and deploys it on a push to master", () => {
     const workflow = parseYaml(read(".github/workflows/docs.yml")) as Workflow
-    const pages = job(workflow, "pages")
-    expect(pages.uses).toBe(REUSABLE("reusable-docs-publish.yml"))
-    expect(pages.with?.runner).toBe("boxd-public")
-    expect(pages.permissions).toMatchObject({ contents: "read", pages: "write", "id-token": "write" })
+    const build = job(workflow, "build")
+    expect(build["runs-on"]).toBe("boxd-public")
+    const built = JSON.stringify(build.steps)
+    expect(built).toContain("mkdocs build --strict")
+    expect(built).toContain("actions/configure-pages@")
+    expect(built).toContain("actions/upload-pages-artifact@")
+
+    const deploy = job(workflow, "deploy")
+    expect(needsOf(deploy)).toEqual(["build"])
+    expect(deploy.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'")
+    expect(deploy.permissions).toMatchObject({ pages: "write", "id-token": "write" })
+    expect(JSON.stringify(deploy.steps)).toContain("actions/deploy-pages@")
+
     expect(workflow.on?.push?.branches).toContain("master")
     expect(workflow.on?.workflow_dispatch).toBeDefined()
   })

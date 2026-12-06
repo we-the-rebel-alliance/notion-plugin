@@ -10,7 +10,7 @@ the reusable does not run. The `ci` job is the one required check on `master`, a
 |---|---|
 | `plugin` | Calls the reusable plugin CI: lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the docs drift check, the docs build, actionlint and the OpenCode install. |
 | `docs` | Installs the pinned docs tools and runs `mkdocs build --strict`, so the site is built by the caller too. |
-| `brand` | Runs `plugin-kit forbidden`, the contract's list of product names a plugin may not carry. |
+| `brand` | Runs `scripts/check-brand.sh`, which runs `plugin-kit forbidden`, the contract's list of product names a plugin may not carry. |
 | `pack` | Runs `npm run test:pack`, the pack suite the reusable does not run. |
 | `ci` | Needs `plugin`, `docs`, `brand` and `pack`, runs with `if: always()`, and fails unless every one succeeded. |
 
@@ -22,9 +22,11 @@ runs and compares each needed job's result.
 
 ## The site
 
-`.github/workflows/docs.yml` calls the organisation's reusable Pages publish on a push to `master` and on a manual run.
-The reusable deploy runs only when the event is a push and the ref is `refs/heads/master`, so a manual run from another
-branch builds the site without publishing it. Pages must be on for the repository, which is a repository setting.
+`.github/workflows/docs.yml` builds the site with `mkdocs build --strict` and publishes it with the pinned
+`actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages` steps on a push to `master` and on
+a manual run. The deploy job runs only when the event is a push and the ref is `refs/heads/master`, so a manual run from
+another branch builds the site without publishing it. Pages must be on for the repository, which is a repository
+setting.
 
 ## Release
 
