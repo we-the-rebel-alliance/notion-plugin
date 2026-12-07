@@ -39,7 +39,7 @@ const statusFor = (servers: { name: string; status: { status: string; error?: st
   cache.set("work", { owner: { id: "notion:u-ana", label: "Ana Silva" }, workspace: { id: "ws-work", label: "Northwind Studio" } })
   const status = createStatus({
     manifest,
-    version: "0.0.0",
+    version: "0.0.6",
     hostVersion: "2.4.1",
     aliases: ["work", "personal"],
     problems: [],
@@ -57,7 +57,7 @@ describe("status", () => {
     ])
     const answer = await status.read({ ok: true, agents: ["plan"] })
     expect(answer.name).toBe("notion")
-    expect(answer.version).toBe("0.0.0")
+    expect(answer.version).toBe("0.0.6")
     expect(answer.host).toEqual({ version: "2.4.1", range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] })
     expect(answer.state).toBe("needs_sign_in")
     expect(answer.accounts.map((account) => [account.alias, account.state])).toEqual([
@@ -77,7 +77,7 @@ describe("status", () => {
     const cache = identities()
     const status = createStatus({
       manifest,
-      version: "0.0.0",
+      version: "0.0.6",
       hostVersion: "2.4.1",
       aliases: ["work", "personal"],
       problems: [],
@@ -119,7 +119,7 @@ describe("status", () => {
     const cache = identities()
     const status = createStatus({
       manifest,
-      version: "0.0.0",
+      version: "0.0.6",
       hostVersion: "2.4.1",
       aliases: ["work"],
       problems: ["Your mcp.servers.notion points at another server."],
@@ -146,7 +146,7 @@ describe("status", () => {
   test("formats the command view without content", () => {
     const text = formatStatus({
       name: "notion",
-      version: "0.0.0",
+      version: "0.0.6",
       host: { version: "2.4.1", range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] },
       state: "ready",
       accounts: [{ alias: "work", state: "ready", owner: { id: "notion:u-ana", label: "Ana Silva" } }],

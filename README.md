@@ -27,7 +27,7 @@ their workspace.
   server and sign-in, so an agent can reach two workspaces without one alias's credential reaching the other's tools.
 - **Not for:** a shared memory across sessions and services: the recall service in `memory`, through `memory-plugin`,
   owns that. It is not a Notion client of its own either; Notion's MCP server owns its tools, scope and sign-in.
-- **Publishes:** GitHub releases tagged `v<version>`, currently `v0.0.0`, with the packed tarball
+- **Publishes:** GitHub releases tagged `v<version>`, currently `v0.0.6`, with the packed tarball
   `we-the-rebel-alliance-notion-plugin-<version>.tgz` (the committed `dist/index.js`, its capability manifest at wire
   version 1 and the tested host range `>=2.4.1 <2.5.0`), the `conformance.json` report from `plugin-kit check --json`
   and `SHA256SUMS` for both. No npm package is published.
@@ -59,10 +59,10 @@ their workspace.
 OpenCode `>=2.4.1 <2.5.0`, and a Notion account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.6
 ```
 
-The current release is `v0.0.0`; a later release pins its own tag. Start a new session, run `/connect`, choose **Notion**,
+The current release is `v0.0.6`; a later release pins its own tag. Start a new session, run `/connect`, choose **Notion**,
 and ask the agent to call the plugin's `status` tool. It reports each alias, its state and one next step.
 [Quick start](docs/getting-started/quickstart.md) reads a page and a page of edits.
 
