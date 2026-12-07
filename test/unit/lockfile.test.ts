@@ -20,11 +20,27 @@ function pastAdvisory(version: string): boolean {
 
 interface Manifest {
   overrides?: Record<string, string>
+  devDependencies?: Record<string, string>
 }
 
 interface Lockfile {
-  packages: Record<string, { version?: string }>
+  packages: Record<string, { version?: string; resolved?: string; devDependencies?: Record<string, string> }>
 }
+
+describe("the lockfile's plugin-contract", () => {
+  test("resolves the manifest's release tag over git+https at a full commit", () => {
+    const manifest = read("package.json") as Manifest
+    const spec = manifest.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? ""
+    expect(spec).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+$/)
+    const tag = spec.split("#")[1] ?? ""
+    const lockfile = read("package-lock.json") as Lockfile
+    expect(lockfile.packages[""]?.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(spec)
+    const entry = lockfile.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
+    expect(entry?.version).toBe(tag.replace(/^v/, ""))
+    expect(entry?.resolved).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#[0-9a-f]{40}$/)
+    expect(entry?.resolved).not.toContain("ssh://")
+  })
+})
 
 describe("the lockfile's cross-spawn", () => {
   test("the override pins the copy past the advisory", () => {

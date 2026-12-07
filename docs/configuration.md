@@ -6,7 +6,7 @@ The options and their defaults, generated from `capabilities.options`.
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do. |
-| `accounts` | object | — | One empty profile per account alias; the vendor's MCP server holds each alias's sign-in. |
+| `accounts` | object | none | One empty profile per account alias; the vendor's MCP server holds each alias's sign-in. |
 | `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
 <!-- /generated:configuration -->
 

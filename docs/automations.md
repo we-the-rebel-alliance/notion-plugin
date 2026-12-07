@@ -6,7 +6,7 @@ automation, not a schedule the plugin sets.
 <!-- generated:automations -->
 | Source | Method | Provider floor | Suggested | Signals |
 |---|---|---|---|---|
-| `notion.pages` | `tools.notion.events_list` | — | 10 min | — |
+| `notion.pages` | `tools.notion.events_list` | none | 10 min | none |
 <!-- /generated:automations -->
 
 ## A timer that reads the pages source

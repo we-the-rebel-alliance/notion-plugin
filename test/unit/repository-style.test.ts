@@ -142,6 +142,26 @@ describe("repository style", () => {
     expect(read("mkdocs.yml")).toContain("reference/contract.md")
   })
 
+  test("the docs repeat the contract tag and commit the manifests pin", () => {
+    const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> }
+    const spec = pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? ""
+    const tag = /#(v\d+\.\d+\.\d+)$/.exec(spec)?.[1]
+    expect(tag).toBeDefined()
+    const lock = JSON.parse(read("package-lock.json")) as {
+      packages: Record<string, { version?: string; resolved?: string }>
+    }
+    const entry = lock.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
+    const commit = /#([0-9a-f]{40})$/.exec(entry?.resolved ?? "")?.[1]
+    expect(commit).toBeDefined()
+    expect(entry?.version).toBe(tag?.replace(/^v/, ""))
+
+    for (const path of ["README.md", "docs/reference/contract.md"]) {
+      const text = read(path)
+      expect(text).toContain(tag ?? "")
+      expect(text).toContain(commit ?? "")
+    }
+  })
+
   test("no legacy word appears in the metadata files or in docs/", () => {
     const found: string[] = []
     for (const path of [...METADATA.filter(exists), ...pagesIn(docs)]) {
