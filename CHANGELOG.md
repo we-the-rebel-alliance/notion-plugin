@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.0.6] - 2026-12-07
+
+The first release above the `v0.0.5` tag: the plugin keeps the `v0.0.0` wave's layout and ships it as `0.0.6`.
+
+- **Reusable release:** a `v*` tag calls `reusable-plugin-release.yml` at the reviewed commit, with the public runner
+  and `contents: write` on the job. It packs the committed `dist/`, writes bare-filename `SHA256SUMS`, checks it with
+  `sha256sum -c SHA256SUMS` in the download folder, and creates a non-draft GitHub Release. Nothing publishes to npm.
+- **Reusable CI:** `ci.yml` calls `reusable-plugin-ci.yml` for the code gate and keeps the `pack` and `brand` jobs
+  beside it; the required `ci` check needs all of them, and `docs` builds the site strictly and proves its faces.
+- **Docs typefaces:** every code block, inline code span, key, JSON or log snippet and API example is set in
+  self-hosted OpenMono 1.001, and normal text in self-hosted Inter 4.1. The MkDocs theme's font loader is off, so the
+  site asks no other host for a font. Each face is pinned by SHA-256 beside its OFL licence.
+- **Brand-neutral text:** the repository-style test reads the contract's deny list instead of copying app names, and
+  the forbidden allowlist holds no exception. The brand guard runs over the source, docs, skills, tests, scripts and
+  changelog, in file names as well as text, and its self-test proves it refuses planted names.
+- **Contract pin:** `plugin-contract` moves to `v0.4.1`, commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`, over
+  `git+https://`, with `dist/index.js` rebuilt from it. Notion's writes stay pass-through MCP tools, so the plugin
+  declares no action.
+- **Version:** prepared as `0.0.6`, the next `0.0.1` increment above the `v0.0.5` tag, with `package.json`,
+  `package-lock.json`, the bundle, the conformance fixture and the install pins moved together.
+
 ## 0.0.0 (2026-12-06)
 
 The plugin restarts its line at `0.0.0` on the organisation's plugin wave.
