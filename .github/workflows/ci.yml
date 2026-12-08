@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   plugin:
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
     with:
       runner: boxd-public
       install: true
@@ -53,6 +53,8 @@ jobs:
     name: brand
     runs-on: boxd-public
     timeout-minutes: 5
+    env:
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +71,8 @@ jobs:
     name: pack
     runs-on: boxd-public
     timeout-minutes: 15
+    env:
+      NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

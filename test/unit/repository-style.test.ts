@@ -111,7 +111,7 @@ function job(workflow: Workflow, name: string): Job {
 
 /** The reviewed commit of the organisation's reusable workflows. */
 const REUSABLE = (file: string) =>
-  `we-the-rebel-alliance/.github/.github/workflows/${file}@494b0603415be54b4028b4c33e4f64b1a3d98266`
+  `we-the-rebel-alliance/.github/.github/workflows/${file}@9845d9676dc7424f09171cec82ebefa97e77b88a`
 
 describe("repository style", () => {
   test("the README has the standard's sections, in order, under a title that is not a package name", () => {
