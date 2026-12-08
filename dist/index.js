@@ -20583,7 +20583,7 @@ function assertHost(context, manifest2) {
 // src/provider/server.ts
 var NOTION_MCP_URL = "https://mcp.notion.com/mcp";
 var OAUTH_SCOPE = "default";
-function serverConfig(_name) {
+function serverConfig() {
   return { type: "remote", url: NOTION_MCP_URL, oauth: { scope: OAUTH_SCOPE } };
 }
 function displayUrl(url2) {
@@ -20643,7 +20643,7 @@ async function registerNotionAccounts(ctx, manifest2, options) {
     const result = await registerAccounts(ctx, {
       manifest: manifest2,
       options: narrowed,
-      server: (_account, name) => serverConfig(name)
+      server: () => serverConfig()
     });
     registered = result.accounts.map((account) => account.alias);
     problems.push(...result.problems);
@@ -20760,7 +20760,7 @@ async function walk(read, after, by, limit = { limited: false }) {
     }
   };
   const oldest = (answer) => answer.items.length > 0 ? answer.items[answer.items.length - 1].t : Number.POSITIVE_INFINITY;
-  const done = () => ({ seen, holes, searches, malformed: malformed2 });
+  const done = () => ({ seen, holes, malformed: malformed2 });
   try {
     let answer = await search();
     if (answer.count < SEARCH_PAGE || oldest(answer) < after.t) return done();
@@ -20884,7 +20884,7 @@ function eventsHandler(provider, identities2, now = Date.now) {
 }
 
 // src/handlers/probe.ts
-var PROBE_DESCRIPTION = "For a consumer binding Notion's pages source, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. It returns the owner and the workspace as an organization; no page or database content is read.";
+var PROBE_DESCRIPTION = "For a consumer binding Notion's pages source, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. It returns the owner and the workspace as an organisation; no page or database content is read.";
 var PROBE_INPUT = {
   type: "object",
   additionalProperties: false,
@@ -21014,11 +21014,10 @@ var Identities = class {
   set(alias, identity) {
     this.#known.set(alias, identity);
   }
-  /** Forgets one alias, or every alias when none is named. A read in flight from before stores nothing. */
+  /** Forgets one alias. A read in flight from before stores nothing. */
   clear(alias) {
     this.#generation += 1;
-    if (alias === void 0) this.#known.clear();
-    else this.#known.delete(alias);
+    this.#known.delete(alias);
   }
   /** The identity kept for `alias`, else one read now. A failed read is kept by nobody. */
   async resolve(alias, read) {

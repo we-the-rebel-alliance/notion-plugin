@@ -97,7 +97,7 @@ export async function registerNotionAccounts(
     const result = await registerAccounts(ctx, {
       manifest,
       options: narrowed,
-      server: (_account, name) => serverConfig(name),
+      server: () => serverConfig(),
     })
     registered = result.accounts.map((account) => account.alias)
     problems.push(...result.problems)

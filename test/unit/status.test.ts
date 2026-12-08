@@ -6,6 +6,7 @@ import { createStatus, formatStatus } from "../../src/handlers/status.ts"
 import { identities } from "../../src/provider/identity.ts"
 import { manifest } from "../../src/manifest.ts"
 import { methodCall } from "../support/call.ts"
+import { HOST_VERSION } from "../support/host-version.ts"
 
 const dataHome = mkdtempSync(join(tmpdir(), "notion-status-"))
 const previousDataHome = process.env["XDG_DATA_HOME"]
@@ -40,7 +41,7 @@ const statusFor = (servers: { name: string; status: { status: string; error?: st
   const status = createStatus({
     manifest,
     version: "0.0.7",
-    hostVersion: "2.4.5",
+    hostVersion: HOST_VERSION,
     aliases: ["work", "personal"],
     problems: [],
     mcp: { list: async () => ({ data: servers }) } as never,
@@ -58,7 +59,7 @@ describe("status", () => {
     const answer = await status.read({ ok: true, agents: ["plan"] })
     expect(answer.name).toBe("notion")
     expect(answer.version).toBe("0.0.7")
-    expect(answer.host).toEqual({ version: "2.4.5", range: ">=2.4.1 <2.5.0", tested: ["2.4.5"] })
+    expect(answer.host).toEqual({ version: HOST_VERSION, range: ">=2.4.1 <2.5.0", tested: [HOST_VERSION] })
     expect(answer.state).toBe("needs_sign_in")
     expect(answer.accounts.map((account) => [account.alias, account.state])).toEqual([
       ["work", "ready"],
@@ -78,7 +79,7 @@ describe("status", () => {
     const status = createStatus({
       manifest,
       version: "0.0.7",
-      hostVersion: "2.4.5",
+      hostVersion: HOST_VERSION,
       aliases: ["work", "personal"],
       problems: [],
       mcp: { list: async () => ({ data: servers }) } as never,
@@ -120,7 +121,7 @@ describe("status", () => {
     const status = createStatus({
       manifest,
       version: "0.0.7",
-      hostVersion: "2.4.5",
+      hostVersion: HOST_VERSION,
       aliases: ["work"],
       problems: ["Your mcp.servers.notion points at another server."],
       mcp: { list: async () => ({ data: [{ name: "notion-work", status: { status: "connected" } }] }) } as never,
@@ -147,7 +148,7 @@ describe("status", () => {
     const text = formatStatus({
       name: "notion",
       version: "0.0.7",
-      host: { version: "2.4.5", range: ">=2.4.1 <2.5.0", tested: ["2.4.5"] },
+      host: { version: HOST_VERSION, range: ">=2.4.1 <2.5.0", tested: [HOST_VERSION] },
       state: "ready",
       accounts: [{ alias: "work", state: "ready", owner: { id: "notion:u-ana", label: "Ana Silva" } }],
       unguardedAgents: [],

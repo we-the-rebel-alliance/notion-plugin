@@ -4,8 +4,8 @@ import { toolAction } from "@we-the-rebel-alliance/plugin-contract/access"
 import type { Owner } from "@we-the-rebel-alliance/plugin-contract/manifest"
 
 /** The identity read, and the search the listing reads. */
-export const SELF_TOOL = "notion-get-self"
-export const SEARCH_TOOL = "notion-search"
+const SELF_TOOL = "notion-get-self"
+const SEARCH_TOOL = "notion-search"
 
 /** The hosts an event's URL may name; any other URL is left out. The source's `urlHosts`. */
 export const URL_HOSTS: readonly string[] = ["app.notion.com", "notion.so", "www.notion.so"]
@@ -100,7 +100,7 @@ function cut(text: string, max: number): string {
  * A refusal in the contract's form, raised by the provider and passed on by the register: any error carrying `code`,
  * `what` and `next` is read as itself, so the provider needs no contract class.
  */
-export class ProviderError extends Error {
+class ProviderError extends Error {
   readonly code: string
   readonly what: string
   readonly next: string
@@ -129,7 +129,7 @@ export function notionUrl(value: unknown): string | null {
 const failure = (code: string, what: string, next: string, retryAfterSec?: number) => new ProviderError(code, what, next, retryAfterSec)
 
 /** The user's `notion` entry is another server, so no alias may call it. */
-export const serverConflict = () =>
+const serverConflict = () =>
   failure(
     "UNAVAILABLE",
     "The notion MCP server in this project is not Notion's, so this source does not call it",
@@ -140,7 +140,7 @@ const ownerUnknown = () =>
   failure("UNAVAILABLE", "Notion's notion-get-self did not name the signed-in user", "Run /notion status and sign in to Notion again if it shows a problem.")
 
 /** The plan gate: Notion dropped the sort, the date filter or an author filter, so the listing would be other pages. */
-export const planMissing = () =>
+const planMissing = () =>
   failure(
     "UNAVAILABLE",
     "Notion's search did not sort by last edit and filter it by creator or editor: it does that only for workspaces on the Business or Enterprise plan",
@@ -190,9 +190,9 @@ export function answerOf(result: { readonly output?: unknown; readonly content?:
 
 /**
  * The identity in a notion-get-self answer: `user.id` is the owner, `notion:` and the id; `workspace.id` and its name
- * are the organization a consumer can check. Undefined when the user id is missing.
+ * are the organisation a consumer can check. Undefined when the user id is missing.
  */
-export function identityOf(answer: unknown): Identity | undefined {
+function identityOf(answer: unknown): Identity | undefined {
   if (!record(answer) || !record(answer["user"])) return undefined
   const user = answer["user"]
   const id = user["id"]
@@ -212,7 +212,7 @@ export function identityOf(answer: unknown): Identity | undefined {
  * no search ran, is the plan refusal; an answer in another shape, or one not ordered by last edit, is UNAVAILABLE. A
  * result with no id or edit time cannot be placed in time, so it is left out, and still counts toward the 50.
  */
-export function readSearch(answer: unknown): Searched {
+function readSearch(answer: unknown): Searched {
   if (!record(answer)) throw unreadable("answered in a shape this plugin does not read")
   const notices = Array.isArray(answer["notices"]) ? answer["notices"].filter((notice): notice is string => typeof notice === "string") : []
   if (notices.some((notice) => /\bsort\b|last_edited|created_by|edited_by|\bomitted\b|\bignored\b|no search was run/i.test(notice))) throw planMissing()

@@ -24,14 +24,20 @@ const page = await tools.notion.events_list({
 for (const event of page.events) {
   // event.external_id, event.title, event.occurred_at, event.url; event.text is empty by design.
 }
-if (!page.failed?.length && page.gap === undefined) state.cursor = page.cursor
+// The cursor the source issued moves past every edit this page accounts for.
+state.cursor = page.cursor
 return state
 ```
 
 - The cursor is opaque and bound to the source and the alias. Never move it between accounts; another alias's cursor is
   `CURSOR_INVALID`.
-- A page with `failed[]` holds the cursor back: do not save `page.cursor` past it. A `gap` is the source's own
-  `window-truncated` report; render it rather than inventing the edits it covers.
+- A `refused[]` entry is one the source will never deliver; the page's cursor already moves past it. Render it rather
+  than inventing the edit it covers.
+- A `gap` is the source's own `window-truncated` report: render it rather than inventing the edits it covers.
+- A rate limit has two shapes. A call whose first search is rate-limited answers no page at all, with `RATE_LIMITED`,
+  and the cursor stays where it was. A call a later search interrupts answers a partial page instead: the edits read so
+  far, `more: true`, and the cursor the call was given, so the next run reads the same window again rather than skip
+  what was never reached.
 - `more: false` is not "done": a later run may list new edits, starting from the saved cursor.
 - The first run without a cursor starts 24 hours back, or at `since`.
 - The source refuses with `UNAVAILABLE` when the workspace's plan dropped the last-edit sort or the author filter. Do

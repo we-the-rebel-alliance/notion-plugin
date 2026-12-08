@@ -24,7 +24,7 @@ project.
   result. Notion returns only what the signed-in person can see.
 - One vendor MCP server is registered per alias, named `notion` or `notion-<alias>`, each with its own OAuth. The one
   scope requested is `default`. The pin matters: Notion's metadata also advertises `ema_issuer:manage`, its
-  enterprise-managed authorization scope, and OpenCode falls back to every advertised scope when a challenge names
+  enterprise-managed authorisation scope, and OpenCode falls back to every advertised scope when a challenge names
   none.
 - Of a user's own `mcp.servers.notion` entry the plugin reads only the type, the URL and whether `oauth` is `false`.
   It never reads, copies or reports its headers, which may hold an MCP token. An entry at another URL is reported as a
@@ -33,7 +33,7 @@ project.
 ## Redaction
 
 - Status reasons are one line, cut to 160 characters and redacted by the contract's `redactReason`: URL query values,
-  authorization credentials, JWTs and token-shaped words are replaced, and control characters become spaces.
+  `Authorization` credentials, JWTs and token-shaped words are replaced, and control characters become spaces.
 - A provider failure's reason is cut to one line and 200 characters before it becomes the refusal's message. Token
   values are not echoed.
 - Status never carries page content, a page URL's query or fragment, an owner's email, or a raw provider error that may

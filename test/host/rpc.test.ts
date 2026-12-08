@@ -1,9 +1,9 @@
-// `events_list` over OpenCode 2.4.1's real RPC door, with a populated page.
+// `events_list` over the real OpenCode host's RPC door, with a populated page.
 //
-// The page schema carries `pattern` keywords, and OpenCode 2.4.1 refuses to encode an RPC answer against a schema it
-// does not trust. `plugin-contract` v0.4.1 attaches its Standard Schema validator to every RPC output schema, so the
-// page crosses the door. The existing host test only reaches refusal paths, which throw before the output is encoded;
-// this test drives the call to a successful page, so a contract below v0.4.1 fails here with `rpc.invalid_output`.
+// The page schema carries `pattern` keywords, and the host refuses to encode an RPC answer against a schema it does not
+// trust. `plugin-contract` attaches its Standard Schema validator to every RPC output schema, so the page crosses the
+// door. This test drives the call to a successful page, so a contract that stops trusting the schema fails here with
+// `rpc.invalid_output`.
 //
 // Only the vendor is faked: `ctx.mcp` lists the alias as connected and `ctx.tool.list` answers the fake Notion
 // executors. Everything else is the real host: the plugin's own setup, `register`, the RPC door and the host's output
@@ -17,6 +17,7 @@ import { waitForActivation } from "@we-the-rebel-alliance/plugin-contract/kit"
 import { describe, expect, test } from "vitest"
 import { WORKSPACES } from "../support/fake-notion.ts"
 import { createFakeTools, type FakeTools } from "../support/fake-tools.ts"
+import { HOST_VERSION } from "../support/host-version.ts"
 
 type Executors = Awaited<ReturnType<Plugin.Context["tool"]["list"]>>
 
@@ -51,7 +52,7 @@ function vendorProxy(context: Plugin.Context, fake: FakeTools): Plugin.Context {
   })
 }
 
-describe("events_list over the OpenCode 2.4.1 RPC door", () => {
+describe("events_list over the OpenCode RPC door", () => {
   test(
     "answers a populated page, which the host encodes against the page schema",
     { timeout: 90_000 },
@@ -69,7 +70,7 @@ describe("events_list over the OpenCode 2.4.1 RPC door", () => {
       const host = await OpenCode.create({
         plugins: [plugin],
         config: { directory: project },
-        app: { name: "opencode", version: "2.4.1" },
+        app: { name: "opencode", version: HOST_VERSION },
         log: { level: "error", emit: () => undefined },
       })
       try {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join, relative, sep } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
 import { createHost } from "@we-the-rebel-alliance/plugin-contract/kit"
+import { HOST_VERSION } from "../support/host-version.ts"
 
 const root = join(import.meta.dirname, "..", "..")
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
@@ -77,7 +78,7 @@ describe("the packed plugin", () => {
       // runtime, so the consumer gets the repository's copy for the load.
       mkdirSync(join(project, "node_modules"), { recursive: true })
       symlinkSync(join(root, "node_modules", "@opencode"), join(project, "node_modules", "@opencode"), "dir")
-      const runHost = await createHost({ directory: installed, version: "2.4.1", pluginId: "notion", options: { accounts: { work: {}, personal: {} } } })
+      const runHost = await createHost({ directory: installed, version: HOST_VERSION, pluginId: "notion", options: { accounts: { work: {}, personal: {} } } })
       try {
         expect(runHost.failure).toBeUndefined()
         expect(runHost.definition?.id).toBe("notion")

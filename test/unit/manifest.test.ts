@@ -6,6 +6,7 @@ import { checkManifest, hostInRange } from "@we-the-rebel-alliance/plugin-contra
 import { MAX_BYTES } from "../../src/handlers/events.ts"
 import { URL_HOSTS } from "../../src/provider/notion.ts"
 import { manifest } from "../../src/manifest.ts"
+import { HOST_VERSION } from "../support/host-version.ts"
 
 const root = join(import.meta.dirname, "..", "..")
 const classCount = (name: string) => Object.values(manifest.methods).filter((method) => method.class === name).length
@@ -37,6 +38,7 @@ describe("the capabilities manifest", () => {
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
     expect(manifest.plugin.summary).not.toContain("\n")
     expect(manifest.plugin.host).toEqual({ opencode: ">=2.4.1 <2.5.0", tested: ["2.4.5"] })
+    expect(hostInRange(HOST_VERSION)).toBe(true)
     expect(hostInRange("2.4.1")).toBe(true)
     expect(hostInRange("2.5.0")).toBe(false)
     expect(manifest.accounts).toEqual({ via: "mcp", owner: "notion" })

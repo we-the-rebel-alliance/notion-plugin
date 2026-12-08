@@ -50,10 +50,18 @@ function prose(text: string): string {
 const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
 const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 
+/**
+ * The text with comments removed but fences and code spans kept, so a version inside a fenced block or backticks still
+ * reads. A stale host version hides in an install snippet, so the version guard cannot strip fences.
+ */
+const unfenced = (text: string): string => text.replace(/<!--.*?-->/gs, "")
+
+/** The text with fences and comments removed but code spans kept, so a version in backticks still reads. */
+const whole = (text: string): string => unfenced(text).replace(/(```|~~~).*?\1/gs, "")
+
 /** The README's contract section, with fences and comments removed but code spans kept. */
 function contractSection(text: string): string | undefined {
-  const body = text.replace(/(```|~~~).*?\1/gs, "").replace(/<!--.*?-->/gs, "")
-  return /^##\s+Contract\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(body)?.[1]
+  return /^##\s+Contract\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(whole(text))?.[1]
 }
 
 // The standard's legacy words that this repository may name, as scripts/repository-check matches them, plus the
@@ -310,6 +318,31 @@ describe("repository style", () => {
     expect(release.with?.runner).toBe("boxd-public")
     expect(release.permissions).toMatchObject({ contents: "write" })
     expect(workflow.on?.push?.tags).toContain("v*")
+  })
+
+  test("no document names an OpenCode release other than the tested one", () => {
+    // The manifest's range is the one place `2.4.1` may appear, as the range's lower bound. Every other mention of an
+    // OpenCode release must be the version `tested` names, so a bump of the tested host cannot leave prose behind.
+    const pkg = JSON.parse(read("package.json")) as {
+      capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
+      devDependencies?: Record<string, string>
+    }
+    const host = pkg.capabilities.plugin.host
+    const tested = host.tested[0] ?? ""
+    expect(tested).not.toBe("")
+    for (const name of ["@opencode/plugin", "@opencode/sdk", "@opencode/client"]) {
+      expect(pkg.devDependencies?.[name]).toBe(tested)
+    }
+
+    const found: string[] = []
+    for (const path of [...METADATA.filter(exists), ...pagesIn(docs)]) {
+      const body = unfenced(read(path)).split(host.opencode).join("")
+      for (const match of body.matchAll(/\b\d+\.\d+\.\d+\b/g)) {
+        const version = match[0]
+        if (/^2\.4\./.test(version) && version !== tested) found.push(`${path}: ${version}, not ${tested}`)
+      }
+    }
+    expect(found).toEqual([])
   })
 
   test("every relative link in the README and in docs/ resolves", () => {

@@ -18,11 +18,10 @@ export class Identities {
     this.#known.set(alias, identity)
   }
 
-  /** Forgets one alias, or every alias when none is named. A read in flight from before stores nothing. */
-  clear(alias?: string): void {
+  /** Forgets one alias. A read in flight from before stores nothing. */
+  clear(alias: string): void {
     this.#generation += 1
-    if (alias === undefined) this.#known.clear()
-    else this.#known.delete(alias)
+    this.#known.delete(alias)
   }
 
   /** The identity kept for `alias`, else one read now. A failed read is kept by nobody. */

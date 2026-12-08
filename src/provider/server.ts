@@ -8,16 +8,16 @@ export const NOTION_MCP_URL = "https://mcp.notion.com/mcp"
 
 /**
  * The one OAuth scope a sign-in asks for. Pinned: Notion's protected-resource metadata also advertises
- * `ema_issuer:manage`, its enterprise-managed authorization scope, and OpenCode falls back to every advertised scope
+ * `ema_issuer:manage`, its enterprise-managed authorisation scope, and OpenCode falls back to every advertised scope
  * when a challenge names none.
  */
-export const OAUTH_SCOPE = "default"
+const OAUTH_SCOPE = "default"
 
 /**
- * The remote MCP server config for one account's server name. No `client_id` or `redirect_uri`: either would stop
- * OpenCode signing in with its client ID metadata document.
+ * The remote MCP server config. No `client_id` or `redirect_uri`: either would stop OpenCode signing in with its
+ * client ID metadata document.
  */
-export function serverConfig(_name: string): Mcp.ServerConfig {
+export function serverConfig(): Mcp.ServerConfig {
   return { type: "remote", url: NOTION_MCP_URL, oauth: { scope: OAUTH_SCOPE } }
 }
 

@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import {
   STATUS_SCHEMA,
+  accountName,
   accountStatuses,
   createAccountTelemetry,
   redactReason,
@@ -13,7 +14,6 @@ import {
 import type { JsonSchema, Manifest, Owner } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { UnguardedAgentsResult } from "@we-the-rebel-alliance/plugin-contract/access"
-import { accountName } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Identities } from "../provider/identity.ts"
 import type { Identity } from "../provider/notion.ts"
 
@@ -21,7 +21,7 @@ const STATUS_DESCRIPTION = "Read the plugin's state, its OpenCode host range and
 const EMPTY = { type: "object", properties: {}, additionalProperties: false } as const satisfies JsonSchema
 const MAX_PROBLEM = 200
 
-/** One alias's owner as status shows it: the user and the workspace as an organization, once a probe answered. */
+/** One alias's owner as status shows it: the user and the workspace as an organisation, once a probe answered. */
 function ownerOf(identity: Identity): Owner {
   const orgs = identity.workspace === undefined ? undefined : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }]
   return { ...identity.owner, ...(orgs === undefined ? {} : { orgs }) }
