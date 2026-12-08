@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.7] - 2026-12-08
+
+Runs on OpenCode 2.4.5 and plugin-contract v0.4.3, on the reviewed organisation workflows.
+
+- **OpenCode 2.4.5:** `@opencode/plugin`, `@opencode/client` and `@opencode/sdk` move to `2.4.5` in `devDependencies`, and the manifest keeps the range `>=2.4.1 <2.5.0` with `tested` now `["2.4.5"]`. The host tests, the conformance fixture and the status assertions follow.
+- **Contract pin:** `plugin-contract` moves to `v0.4.3`, commit `a1c2ddc6f4337d061285081cb70a884ce8891f90`, over `git+https://`, with `dist/index.js` and the NOTICE rebuilt from it. Its `PERMISSION_DENIED` description now also names a declined change, so the generated errors table follows.
+- **Organisation workflows:** `ci.yml`, `release.yml` and `docs.yml` call the reusable workflows at commit `9845d9676dc7424f09171cec82ebefa97e77b88a`, and the inline `brand` and `pack` jobs plus the Pages `build` and `deploy` jobs set `NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt` so Node trusts the runner's intercepting CA.
+- **Version:** prepared as `0.0.7`, one strict `0.0.1` increment above `0.0.6`, with `package.json`, `package-lock.json`, the bundle, the conformance fixture and the install pins moved together.
+
 ## [0.0.6] - 2026-12-07
 
 The first release above the `v0.0.5` tag: the plugin keeps the `v0.0.0` wave's layout and ships it as `0.0.6`.

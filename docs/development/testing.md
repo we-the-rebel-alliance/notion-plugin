@@ -32,7 +32,7 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 | `test/conformance/fixture.test.ts` | the recorded conformance answers, replayed so a changed answer fails the test |
 | `test/host/host.test.ts` | the tested range and the clean `HOST_UNTESTED` refusal |
 | `test/host/registration.test.ts` | the registration against the real host's API |
-| `test/host/skills.test.ts` | the real 2.4.1 host registers every skill and its YAML description |
+| `test/host/skills.test.ts` | the real 2.4.5 host registers every skill and its YAML description |
 | `test/pack/pack.test.ts` | the packed tarball and its file set |
 
 ## The conformance fixture

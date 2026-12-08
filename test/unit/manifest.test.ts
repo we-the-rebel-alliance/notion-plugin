@@ -16,8 +16,8 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
 }
 
 describe("the capabilities manifest", () => {
-  test("ships at 0.0.6, stays private and gives every write to Notion's server", () => {
-    expect(pkg.version).toBe("0.0.6")
+  test("ships at 0.0.7, stays private and gives every write to Notion's server", () => {
+    expect(pkg.version).toBe("0.0.7")
     expect(pkg.private).toBe(true)
     expect(pkg.publishConfig).toBeUndefined()
 
@@ -36,7 +36,7 @@ describe("the capabilities manifest", () => {
     expect(checkManifest(manifest)).toMatchObject({ ok: true })
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
     expect(manifest.plugin.summary).not.toContain("\n")
-    expect(manifest.plugin.host).toEqual({ opencode: ">=2.4.1 <2.5.0", tested: ["2.4.1"] })
+    expect(manifest.plugin.host).toEqual({ opencode: ">=2.4.1 <2.5.0", tested: ["2.4.5"] })
     expect(hostInRange("2.4.1")).toBe(true)
     expect(hostInRange("2.5.0")).toBe(false)
     expect(manifest.accounts).toEqual({ via: "mcp", owner: "notion" })
