@@ -9,6 +9,7 @@ import { waitForActivation } from "@we-the-rebel-alliance/plugin-contract/kit"
 import { fileURLToPath } from "node:url"
 import { test } from "vitest"
 import { parse as parseYaml } from "yaml"
+import { HOST_VERSION } from "../support/host-version.ts"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 
@@ -30,7 +31,7 @@ interface Host {
 }
 
 test(
-  "the real OpenCode 2.4.1 host registers every skills/<name>/SKILL.md after load",
+  "the real OpenCode host registers every skills/<name>/SKILL.md after load",
   async () => {
     const entry = resolve({ directory: root }).server
     assert.ok(entry !== undefined, "the package has no server entry")
@@ -51,7 +52,7 @@ test(
       const host = (await OpenCode.create({
         plugins: [definition],
         config: { directory: project },
-        app: { name: "opencode", version: "2.4.1" },
+        app: { name: "opencode", version: HOST_VERSION },
         log: { level: "error", emit: () => undefined },
       })) as unknown as Host
 

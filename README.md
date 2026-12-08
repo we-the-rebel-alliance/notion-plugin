@@ -51,7 +51,7 @@ their workspace.
 - **Nothing stored.** OpenCode holds the sign-in; the plugin keeps only an alias's owner and workspace name in memory.
 - **Untrusted by default.** Every page and probe answer carries `trust: "untrusted"`, and Notion's text never becomes an
   instruction or a status line.
-- **A tested host.** The plugin runs on OpenCode 2.4.1, and a release outside `>=2.4.1 <2.5.0` is refused with
+- **A tested host.** The plugin runs on OpenCode 2.4.5, and a release outside `>=2.4.1 <2.5.0` is refused with
   `HOST_UNTESTED`.
 
 ## 30-second start

@@ -21,6 +21,7 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 |---|---|
 | `test/unit/accounts.test.ts` | one MCP server per alias, the adoption of the user's own `notion` entry and the conflict |
 | `test/unit/events.test.ts` | the search walk, last-edit ordering, the plan gate, gaps, the URL filter and the cursor |
+| `test/unit/lockfile.test.ts` | the contract's tag and commit, and every `cross-spawn` copy past its advisory |
 | `test/unit/manifest.test.ts` | the manifest's methods, classes, accounts, source and events |
 | `test/unit/notice.test.ts` | the bundled licences in `NOTICE` |
 | `test/unit/probe.test.ts` | one identity read per alias and no content |
@@ -32,6 +33,7 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 | `test/conformance/fixture.test.ts` | the recorded conformance answers, replayed so a changed answer fails the test |
 | `test/host/host.test.ts` | the tested range and the clean `HOST_UNTESTED` refusal |
 | `test/host/registration.test.ts` | the registration against the real host's API |
+| `test/host/rpc.test.ts` | a populated `events_list` page over the host's RPC door, which encodes it against the page schema |
 | `test/host/skills.test.ts` | the real 2.4.5 host registers every skill and its YAML description |
 | `test/pack/pack.test.ts` | the packed tarball and its file set |
 

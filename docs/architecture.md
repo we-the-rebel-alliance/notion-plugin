@@ -17,7 +17,7 @@ The plugin owns what only it knows: the per-alias server names, the pages source
 | `src/handlers/events.ts` | `events_list`: the search walk, last-edit ordering, the plan gate, gaps, the URL filter and the cursor |
 | `src/handlers/probe.ts` | `probe`: one identity read per alias, no content |
 | `src/handlers/status.ts` | `status`: host, state, one entry per alias and one next step |
-| `src/skills.ts` | Reads and checks every `skills/*/SKILL.md` as YAML; `registerSkills` adds them through `ctx.skill.transform` at setup |
+| `src/skills.ts` | Reads and checks every `skills/*/SKILL.md` as YAML; setup calls it before anything registers, then `registerSkills` adds them through `ctx.skill.transform` |
 | `src/status.ts` | The `/notion` command view, which renders the same status answer |
 | `src/watch.ts` | The `account` bus watcher: an alias's MCP server status changed |
 
@@ -36,10 +36,10 @@ The tool list is read once per handler call and shared by every search in that c
 or not registered is `UNAVAILABLE` with the next step. Notion's own error is `RATE_LIMITED` (with `retry_after_seconds`
 when it names one) or `UNAVAILABLE`; a permission refusal is `PERMISSION_DENIED`.
 
-`readSearch` reads a `notion-search` answer: a notice that the plan dropped the sort, the date filter or an author
-filter is the plan refusal; another shape, or results not ordered newest first, is `UNAVAILABLE`. A result needs an id,
-a timestamp with a zone and a `page` or `database` type; a URL is kept only when it is https on one of the source's
-`urlHosts`, without query or fragment.
+The provider's `notion-search` reader reads a search answer: a notice that the plan dropped the sort, the date filter
+or an author filter is the plan refusal; another shape, or results not ordered newest first, is `UNAVAILABLE`. A result
+needs an id, a timestamp with a zone and a `page` or `database` type; a URL is kept only when it is https on one of the
+source's `urlHosts`, without query or fragment.
 
 ## What is cached
 
@@ -66,11 +66,14 @@ holds page content and never reaches disk.
 
 1. `assertHost(ctx, manifest)` refuses an OpenCode release outside `>=2.4.1 <2.5.0` with `HOST_UNTESTED`, unless
    `options.allowUntestedHost` is true.
-2. `registerNotionAccounts` reads the user's `notion` entry, then registers `notion-<alias>` for every alias it owns.
-3. `registerSkills(ctx)` reads every `skills/*/SKILL.md` as YAML and adds it through `ctx.skill.transform`; a bad file fails setup with `SCHEMA_VIOLATION`. The provider, the identity cache, the handler table and the status reader are built.
-4. `register(ctx, manifest, handlers)` adds the access rules, the namespace and one RPC id `notion`, and builds the
+2. `readSkills()` reads and checks every `skills/*/SKILL.md` before anything registers, so a bad file fails setup early
+   with one `SCHEMA_VIOLATION`.
+3. `registerNotionAccounts` reads the user's `notion` entry, then registers `notion-<alias>` for every alias it owns.
+4. The provider, the identity cache, the handler table and the status reader are built.
+5. `register(ctx, manifest, handlers)` adds the access rules, the namespace and one RPC id `notion`, and builds the
    bus writer from that registration; `registration.bus` and every `call.bus` are always present.
-5. The `/notion` command is registered. Its view derives the rules with `accessLevel`/`rulesFor` from the options and
+6. `registerSkills(ctx, skills)` adds the checked skills through `ctx.skill.transform`.
+7. The `/notion` command is registered. Its view derives the rules with `accessLevel`/`rulesFor` from the options and
    asks `unguardedAgents` for the agents; the status handler asks `call.unguardedAgents()` instead, so it keeps no state
    filled after `register` returns.
-6. The account watcher subscribes last. Setup returns one cleanup that stops it and disposes the registration.
+8. The account watcher subscribes last. Setup returns one cleanup that stops it and disposes the registrations.

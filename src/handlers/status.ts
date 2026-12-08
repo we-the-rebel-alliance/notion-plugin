@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin"
 import {
   STATUS_SCHEMA,
+  accountName,
   accountStatuses,
   createAccountTelemetry,
   redactReason,
@@ -13,7 +14,6 @@ import {
 import type { JsonSchema, Manifest, Owner } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { UnguardedAgentsResult } from "@we-the-rebel-alliance/plugin-contract/access"
-import { accountName } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Identities } from "../provider/identity.ts"
 import type { Identity } from "../provider/notion.ts"
 

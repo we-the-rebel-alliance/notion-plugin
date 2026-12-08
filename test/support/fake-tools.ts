@@ -1,8 +1,5 @@
 import type { ProviderOptions } from "../../src/provider/notion.ts"
 
-/** The fixed clock every recorded answer uses. */
-export const NOW = Date.parse("2026-11-20T12:00:00.000Z")
-
 export interface FakePage {
   readonly id: string
   readonly type: "page" | "database"

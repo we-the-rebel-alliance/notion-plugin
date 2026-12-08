@@ -16,7 +16,7 @@ const PROBE_INPUT = {
   },
 } as const satisfies JsonSchema
 
-export const invalidInput = (problems: readonly string[]) =>
+const invalidInput = (problems: readonly string[]) =>
   new RegisterError(
     refusal("INPUT_INVALID", `The probe input is invalid: ${problems.join("; ")}`, "Pass only source, as the method's schema describes."),
   )

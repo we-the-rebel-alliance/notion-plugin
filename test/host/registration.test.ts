@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { afterAll, describe, expect, test } from "vitest"
+import { HOST_VERSION } from "../support/host-version.ts"
 
 const root = join(import.meta.dirname, "..", "..")
 const base = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "notion-registration-")))
@@ -55,7 +56,7 @@ async function serversFor(options: Record<string, unknown>, name: string): Promi
   for (const dir of [config, work]) mkdirSync(dir, { recursive: true })
   const client = (await OpenCode.create({
     plugins: [withOptions as never],
-    app: { version: "2.4.1" },
+    app: { version: HOST_VERSION },
     config: { content: JSON.stringify({}), directory: config, project: false, claude: false } as never,
     database: { path: join(caseRoot, "opencode.db") },
     models: { fetch: false },
@@ -76,7 +77,7 @@ async function serversFor(options: Record<string, unknown>, name: string): Promi
   }
 }
 
-describe("the MCP servers setup registers on the real OpenCode 2.4.1 host", () => {
+describe("the MCP servers setup registers on the real OpenCode host", () => {
   test("registers notion for the default account", async () => {
     expect(await serversFor({}, "default")).toEqual(["notion"])
   }, 120_000)

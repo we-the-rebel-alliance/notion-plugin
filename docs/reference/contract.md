@@ -61,7 +61,7 @@ A Git install does not update by itself: remove the tag you installed and add th
 | Source | What it takes | Pin |
 |---|---|---|
 | `@we-the-rebel-alliance/plugin-contract` | The manifest schema, accounts and registration, access rules, events and cursor model, bus, outputs and errors, and the `plugin-kit` conformance and release checks. The runtime modules are bundled into `dist/index.js`; the kit stays a development dependency. | `#v0.4.3` in `package.json`; commit `a1c2ddc6f4337d061285081cb70a884ce8891f90` in `package-lock.json` |
-| OpenCode | The public plugin API `@opencode/plugin`, `@opencode/client` and `@opencode/sdk`. The host supplies `@opencode/plugin` at run time, so it is not bundled. | `2.4.1` in `devDependencies`; host range `>=2.4.1 <2.5.0`, tested on `2.4.1` |
+| OpenCode | The public plugin API `@opencode/plugin`, `@opencode/client` and `@opencode/sdk`. The host supplies `@opencode/plugin` at run time, so it is not bundled. | `2.4.5` in `devDependencies`; host range `>=2.4.1 <2.5.0`, tested on `2.4.5` |
 | Notion's MCP server | `notion-get-self` and `notion-search` reads, and every pass-through Notion tool, through OpenCode's executor. | `https://mcp.notion.com/mcp`, OAuth scope `default`; the vendor serves it, so no version is pinned |
 
 The plugin has no runtime dependency and no credential store.

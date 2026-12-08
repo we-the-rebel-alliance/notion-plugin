@@ -53,7 +53,7 @@ skills/notion/           the main skill
 skills/notion-write/     the change-workflow skill
 test/unit/               handlers, provider mapping, cursors, options, status, watcher, repository style
 test/conformance/        computes fixtures/conformance.json for the synthetic aliases work and personal
-test/host/               the built bundle in the real OpenCode 2.4.1 host
+test/host/               the built bundle in the real OpenCode 2.4.5 host
 test/pack/               the packed tarball and its file set
 mkdocs.yml               the MkDocs site on Material, with its Markdown extensions and nav
 docs/                    the site: index, getting-started/, guides/, the reference pages and development/
@@ -78,7 +78,7 @@ fixtures/conformance.json  the one conformance fixture
 8. **No secrets anywhere:** code, fixtures, docs, logs or status. No real account, page or person in the fixture.
 9. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code.
 10. **One endpoint string:** the Notion MCP URL is named once, in `src/provider/server.ts`.
-11. **Public OpenCode API only** (`@opencode/plugin` 2.4.1); the kit's forbidden list is final.
+11. **Public OpenCode API only** (`@opencode/plugin` 2.4.5); the kit's forbidden list is final.
 12. **Name no other product** in code, docs, skills or the namespace line. Use neutral roles: a connector, a consumer,
     a shared recall service.
 

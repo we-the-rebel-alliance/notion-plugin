@@ -5,7 +5,7 @@ Read [AGENTS.md](AGENTS.md) first: it lists the repository rules and the layout.
 
 ## Set up
 
-Node.js 24 is required; the real host test uses `@opencode/sdk` 2.4.1, which needs it.
+Node.js 24 is required; the real host test uses `@opencode/sdk` 2.4.5, which needs it.
 
 ```sh
 npm ci --ignore-scripts
@@ -59,6 +59,6 @@ and `personal`; it holds no real account, page or secret. `RECORD=1 npm test` wr
 
 ## Releases
 
-The lead cuts releases after merge with `npx plugin-kit release 0.0.6`; CI publishes the GitHub release on the tag. The
+The lead cuts releases after merge with `npx plugin-kit release 0.0.7`; CI publishes the GitHub release on the tag. The
 workflow attaches the package tarball (`*.tgz`, which contains the committed `dist/`), `conformance.json` and
 `SHA256SUMS` with their pinned hashes. Do not tag or publish by hand.
