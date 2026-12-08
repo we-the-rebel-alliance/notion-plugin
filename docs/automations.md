@@ -33,8 +33,11 @@ return state
   `CURSOR_INVALID`.
 - A `refused[]` entry is one the source will never deliver; the page's cursor already moves past it. Render it rather
   than inventing the edit it covers.
-- A `gap` is the source's own `window-truncated` report: render it rather than inventing the edits it covers. A
-  rate-limited read answers no page at all, and the cursor stays where it was.
+- A `gap` is the source's own `window-truncated` report: render it rather than inventing the edits it covers.
+- A rate limit has two shapes. A call whose first search is rate-limited answers no page at all, with `RATE_LIMITED`,
+  and the cursor stays where it was. A call a later search interrupts answers a partial page instead: the edits read so
+  far, `more: true`, and the cursor the call was given, so the next run reads the same window again rather than skip
+  what was never reached.
 - `more: false` is not "done": a later run may list new edits, starting from the saved cursor.
 - The first run without a cursor starts 24 hours back, or at `since`.
 - The source refuses with `UNAVAILABLE` when the workspace's plan dropped the last-edit sort or the author filter. Do

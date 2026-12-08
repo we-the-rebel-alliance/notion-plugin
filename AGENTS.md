@@ -39,7 +39,7 @@ goes through OpenCode's executor for the alias's MCP server.
 ## Layout
 
 ```
-src/index.ts             Plugin.define and setup, in this order: assertHost, accounts, skills, register, command, watcher
+src/index.ts             Plugin.define and setup, in this order: assertHost, readSkills, accounts, register, registerSkills, watcher, command
 src/manifest.ts          package.json's capabilities and version
 src/accounts.ts          one MCP server per alias; adoption or conflict of the user's own `notion` entry
 src/provider/server.ts   the one Notion MCP URL, the OAuth scope pin and the server config

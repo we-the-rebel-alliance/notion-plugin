@@ -17,7 +17,7 @@ function probeFor() {
 const codeOf = (error: unknown) => refusalOf(error)?.code
 
 describe("probe", () => {
-  test("answers the alias, its owner and the workspace as an organization, and no content", async () => {
+  test("answers the alias, its owner and the workspace as an organisation, and no content", async () => {
     const { handler } = probeFor()
     const answer = (await handler.run({ source: "pages" }, methodCall("work"))) as {
       source: string

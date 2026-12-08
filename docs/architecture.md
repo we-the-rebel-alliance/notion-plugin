@@ -73,7 +73,9 @@ holds page content and never reaches disk.
 5. `register(ctx, manifest, handlers)` adds the access rules, the namespace and one RPC id `notion`, and builds the
    bus writer from that registration; `registration.bus` and every `call.bus` are always present.
 6. `registerSkills(ctx, skills)` adds the checked skills through `ctx.skill.transform`.
-7. The `/notion` command is registered. Its view derives the rules with `accessLevel`/`rulesFor` from the options and
-   asks `unguardedAgents` for the agents; the status handler asks `call.unguardedAgents()` instead, so it keeps no state
-   filled after `register` returns.
-8. The account watcher subscribes last. Setup returns one cleanup that stops it and disposes the registrations.
+7. The account watcher subscribes. It reads the aliases this plugin owns, so an adopted or conflicting `notion` entry
+   is never watched.
+8. The `/notion` command is registered last. Its view derives the rules with `accessLevel`/`rulesFor` from the options
+   and asks `unguardedAgents` for the agents; the status handler asks `call.unguardedAgents()` instead, so it keeps no
+   state filled after `register` returns. Setup returns one cleanup that stops the watcher and disposes the three
+   registrations, in that order.

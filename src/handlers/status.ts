@@ -21,7 +21,7 @@ const STATUS_DESCRIPTION = "Read the plugin's state, its OpenCode host range and
 const EMPTY = { type: "object", properties: {}, additionalProperties: false } as const satisfies JsonSchema
 const MAX_PROBLEM = 200
 
-/** One alias's owner as status shows it: the user and the workspace as an organization, once a probe answered. */
+/** One alias's owner as status shows it: the user and the workspace as an organisation, once a probe answered. */
 function ownerOf(identity: Identity): Owner {
   const orgs = identity.workspace === undefined ? undefined : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }]
   return { ...identity.owner, ...(orgs === undefined ? {} : { orgs }) }

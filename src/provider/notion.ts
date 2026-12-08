@@ -190,7 +190,7 @@ export function answerOf(result: { readonly output?: unknown; readonly content?:
 
 /**
  * The identity in a notion-get-self answer: `user.id` is the owner, `notion:` and the id; `workspace.id` and its name
- * are the organization a consumer can check. Undefined when the user id is missing.
+ * are the organisation a consumer can check. Undefined when the user id is missing.
  */
 function identityOf(answer: unknown): Identity | undefined {
   if (!record(answer) || !record(answer["user"])) return undefined

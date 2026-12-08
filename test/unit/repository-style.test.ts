@@ -50,8 +50,14 @@ function prose(text: string): string {
 const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
 const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 
+/**
+ * The text with comments removed but fences and code spans kept, so a version inside a fenced block or backticks still
+ * reads. A stale host version hides in an install snippet, so the version guard cannot strip fences.
+ */
+const unfenced = (text: string): string => text.replace(/<!--.*?-->/gs, "")
+
 /** The text with fences and comments removed but code spans kept, so a version in backticks still reads. */
-const whole = (text: string): string => text.replace(/(```|~~~).*?\1/gs, "").replace(/<!--.*?-->/gs, "")
+const whole = (text: string): string => unfenced(text).replace(/(```|~~~).*?\1/gs, "")
 
 /** The README's contract section, with fences and comments removed but code spans kept. */
 function contractSection(text: string): string | undefined {
@@ -330,7 +336,7 @@ describe("repository style", () => {
 
     const found: string[] = []
     for (const path of [...METADATA.filter(exists), ...pagesIn(docs)]) {
-      const body = whole(read(path)).split(host.opencode).join("")
+      const body = unfenced(read(path)).split(host.opencode).join("")
       for (const match of body.matchAll(/\b\d+\.\d+\.\d+\b/g)) {
         const version = match[0]
         if (/^2\.4\./.test(version) && version !== tested) found.push(`${path}: ${version}, not ${tested}`)

@@ -6,7 +6,7 @@ import { SOURCE } from "./events.ts"
 
 const PROBE_DESCRIPTION =
   "For a consumer binding Notion's pages source, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. " +
-  "It returns the owner and the workspace as an organization; no page or database content is read."
+  "It returns the owner and the workspace as an organisation; no page or database content is read."
 
 const PROBE_INPUT = {
   type: "object",
@@ -21,7 +21,7 @@ const invalidInput = (problems: readonly string[]) =>
     refusal("INPUT_INVALID", `The probe input is invalid: ${problems.join("; ")}`, "Pass only source, as the method's schema describes."),
   )
 
-/** The `probe` handler: one identity read for the alias, no content, and the workspace as an organization. */
+/** The `probe` handler: one identity read for the alias, no content, and the workspace as an organisation. */
 export function probeHandler(
   provider: { reader: (alias: string, call: MethodCall) => NotionReader },
   identities: { resolve: (alias: string, read: () => Promise<Identity>) => Promise<Identity> },

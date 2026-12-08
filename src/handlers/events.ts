@@ -116,7 +116,6 @@ interface Hole {
 interface Walk {
   readonly seen: ReadonlyMap<string, Edited>
   readonly holes: readonly Hole[]
-  readonly searches: number
   /** Results this walk could not place in time; the page answers a gap when any were dropped. */
   readonly malformed: number
   /** True when Notion rate-limited this walk: what it did not reach is unknown, so a page must not pass it. */
@@ -215,7 +214,7 @@ async function walk(read: Pick<NotionReader, "search">, after: Key, by: Author, 
     }
   }
   const oldest = (answer: Searched) => (answer.items.length > 0 ? answer.items[answer.items.length - 1]!.t : Number.POSITIVE_INFINITY)
-  const done = () => ({ seen, holes, searches, malformed })
+  const done = () => ({ seen, holes, malformed })
 
   try {
     let answer = await search()

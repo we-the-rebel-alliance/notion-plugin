@@ -20760,7 +20760,7 @@ async function walk(read, after, by, limit = { limited: false }) {
     }
   };
   const oldest = (answer) => answer.items.length > 0 ? answer.items[answer.items.length - 1].t : Number.POSITIVE_INFINITY;
-  const done = () => ({ seen, holes, searches, malformed: malformed2 });
+  const done = () => ({ seen, holes, malformed: malformed2 });
   try {
     let answer = await search();
     if (answer.count < SEARCH_PAGE || oldest(answer) < after.t) return done();
@@ -20884,7 +20884,7 @@ function eventsHandler(provider, identities2, now = Date.now) {
 }
 
 // src/handlers/probe.ts
-var PROBE_DESCRIPTION = "For a consumer binding Notion's pages source, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. It returns the owner and the workspace as an organization; no page or database content is read.";
+var PROBE_DESCRIPTION = "For a consumer binding Notion's pages source, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. It returns the owner and the workspace as an organisation; no page or database content is read.";
 var PROBE_INPUT = {
   type: "object",
   additionalProperties: false,
