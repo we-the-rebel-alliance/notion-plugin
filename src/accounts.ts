@@ -8,7 +8,6 @@ export interface ServerSource {
   readonly type: "plugin" | "adopted" | "conflict"
   /** The address status may show: origin and path only, never a query or a header. */
   readonly url: string
-  readonly expected: string
   /** `own` is an adopted entry with `oauth: false`, which signs in with an MCP token its headers carry. */
   readonly signIn?: "oauth" | "own"
 }
@@ -71,13 +70,13 @@ export async function registerNotionAccounts(
   let source: ServerSource | undefined
   if (existing !== undefined) {
     if (existing.type !== "remote") {
-      source = { type: "conflict", url: "a local command", expected }
+      source = { type: "conflict", url: "a local command" }
     } else {
       const url = displayUrl(existing.url)
       source =
         url === expected
-          ? { type: "adopted", url, expected, signIn: existing.oauth === false ? "own" : "oauth" }
-          : { type: "conflict", url: conflictUrl(existing.url), expected }
+          ? { type: "adopted", url, signIn: existing.oauth === false ? "own" : "oauth" }
+          : { type: "conflict", url: conflictUrl(existing.url) }
     }
   }
 

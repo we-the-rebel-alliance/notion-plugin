@@ -62,6 +62,12 @@ export interface Identity {
   readonly workspace?: { readonly id: string; readonly label: string }
 }
 
+/** The signed-in user, with the workspace as an organisation when the answer names one. `probe` and status share it. */
+export function ownerOf(identity: Identity): Owner {
+  const orgs = identity.workspace === undefined ? undefined : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }]
+  return { ...identity.owner, ...(orgs === undefined ? {} : { orgs }) }
+}
+
 /** One alias's transport, as a handler uses it. Both reads go through the same MCP tool list. */
 export interface NotionReader {
   identity(): Promise<Identity>

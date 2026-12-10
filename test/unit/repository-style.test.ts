@@ -64,9 +64,9 @@ function contractSection(text: string): string | undefined {
   return /^##\s+Contract\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(whole(text))?.[1]
 }
 
-// The standard's legacy words that this repository may name, as scripts/repository-check matches them, plus the
-// README's own ban on history. The other products' names are left to the organisation's own check, because a plugin is
-// host-neutral and the kit refuses an app name in its code.
+// The standard's legacy words this repository bans, and the README's own ban on history. The other products' names
+// are left to the organisation's own check, because a plugin is host-neutral and the kit refuses an app name in its
+// code.
 const LEGACY: readonly (readonly [RegExp, string])[] = [
   [/(?<!@)\bjoe-broadhead\/(?:opencode-[a-z0-9-]+|messaging|heyjelly-deploy|[a-z0-9-]+-plugin)\b/, "an old repository path"],
   [/(?<![\w/@])opencode-mem(?:ory)?\b/, "opencode-mem"],

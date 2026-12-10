@@ -13,7 +13,7 @@ export interface FakePage {
 export interface FakeWorkspace {
   readonly id: string
   readonly name?: string
-  readonly user: { readonly id: string; readonly name?: string; readonly email?: string; readonly type?: "person" | "bot" }
+  readonly user: { readonly id: string; readonly name?: string; readonly type?: "person" | "bot" }
   readonly plan?: "business" | "free"
   readonly pages: readonly FakePage[]
   readonly status?: "connected" | "needs_auth" | "needs_client_registration" | "pending" | "failed" | "disabled"
@@ -78,7 +78,6 @@ export function createFakeTools(options: FakeOptions): FakeTools {
               id: workspace.user.id,
               type: workspace.user.type ?? "person",
               ...(workspace.user.name === undefined ? {} : { name: workspace.user.name }),
-              ...(workspace.user.email === undefined ? {} : { email: workspace.user.email }),
             },
           },
         }

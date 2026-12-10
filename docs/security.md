@@ -38,6 +38,8 @@ project.
   values are not echoed.
 - Status never carries page content, a page URL's query or fragment, an owner's email, or a raw provider error that may
   name a credential.
+- The local event log holds no content either: one event per alias whose state changed names the alias, the state and a
+  pseudonym of the owner's id, never the owner's name, an email, page content or a credential.
 - The conformance fixture is invented: two synthetic aliases, invented workspaces, pages and people, and no secret.
   `plugin-kit record` redacts any fixture it writes.
 

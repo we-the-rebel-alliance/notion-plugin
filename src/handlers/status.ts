@@ -11,21 +11,15 @@ import {
   type AccountStatus,
   type StatusAnswer,
 } from "@we-the-rebel-alliance/plugin-contract/accounts"
-import type { JsonSchema, Manifest, Owner } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import type { JsonSchema, Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { UnguardedAgentsResult } from "@we-the-rebel-alliance/plugin-contract/access"
 import type { Identities } from "../provider/identity.ts"
-import type { Identity } from "../provider/notion.ts"
+import { ownerOf } from "../provider/notion.ts"
 
 const STATUS_DESCRIPTION = "Read the plugin's state, its OpenCode host range and every account alias, with one next step."
 const EMPTY = { type: "object", properties: {}, additionalProperties: false } as const satisfies JsonSchema
 const MAX_PROBLEM = 200
-
-/** One alias's owner as status shows it: the user and the workspace as an organisation, once a probe answered. */
-function ownerOf(identity: Identity): Owner {
-  const orgs = identity.workspace === undefined ? undefined : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }]
-  return { ...identity.owner, ...(orgs === undefined ? {} : { orgs }) }
-}
 
 /** One line, redacted and cut, so a problem can be status's next step. */
 const problemLine = (value: string): string => {
