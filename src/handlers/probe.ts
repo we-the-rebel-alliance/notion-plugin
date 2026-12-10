@@ -2,6 +2,7 @@ import { PROBE_SCHEMA, parseProbeInput, probeResult } from "@we-the-rebel-allian
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { RegisterError, refusal, type MethodCall, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { Identity, NotionReader } from "../provider/notion.ts"
+import { ownerOf } from "../provider/notion.ts"
 import { SOURCE } from "./events.ts"
 
 const PROBE_DESCRIPTION =
@@ -38,11 +39,10 @@ export function probeHandler(
       }
       const reader = provider.reader(call.account, call)
       const identity = await identities.resolve(call.account, () => reader.identity())
-      const orgs = identity.workspace === undefined ? undefined : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }]
       return probeResult({
         source: SOURCE,
         account: call.account,
-        owner: { ...identity.owner, ...(orgs === undefined ? {} : { orgs }) },
+        owner: ownerOf(identity),
       })
     },
   }

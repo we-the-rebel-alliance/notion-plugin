@@ -20625,10 +20625,10 @@ async function registerNotionAccounts(ctx, manifest2, options) {
   let source2;
   if (existing !== void 0) {
     if (existing.type !== "remote") {
-      source2 = { type: "conflict", url: "a local command", expected };
+      source2 = { type: "conflict", url: "a local command" };
     } else {
       const url2 = displayUrl(existing.url);
-      source2 = url2 === expected ? { type: "adopted", url: url2, expected, signIn: existing.oauth === false ? "own" : "oauth" } : { type: "conflict", url: conflictUrl(existing.url), expected };
+      source2 = url2 === expected ? { type: "adopted", url: url2, signIn: existing.oauth === false ? "own" : "oauth" } : { type: "conflict", url: conflictUrl(existing.url) };
     }
   }
   const skipDefault = source2?.type === "adopted" || source2?.type === "conflict";
@@ -20883,163 +20883,6 @@ function eventsHandler(provider, identities2, now = Date.now) {
   };
 }
 
-// src/handlers/probe.ts
-var PROBE_DESCRIPTION = "For a consumer binding Notion's pages source, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. It returns the owner and the workspace as an organisation; no page or database content is read.";
-var PROBE_INPUT = {
-  type: "object",
-  additionalProperties: false,
-  properties: {
-    source: { type: "string", enum: [SOURCE2], description: "The source to probe; pages." }
-  }
-};
-var invalidInput2 = (problems) => new RegisterError(
-  refusal("INPUT_INVALID", `The probe input is invalid: ${problems.join("; ")}`, "Pass only source, as the method's schema describes.")
-);
-function probeHandler(provider, identities2) {
-  return {
-    description: PROBE_DESCRIPTION,
-    input: PROBE_INPUT,
-    output: PROBE_SCHEMA,
-    async run(input, call) {
-      const parsed = parseProbeInput(input);
-      if (!parsed.ok) throw invalidInput2(parsed.problems);
-      if (parsed.value.source !== void 0 && parsed.value.source !== SOURCE2) {
-        throw new RegisterError(refusal("SOURCE_UNKNOWN", "This plugin lists one source, pages", 'Leave source out, or pass "pages".'));
-      }
-      const reader = provider.reader(call.account, call);
-      const identity = await identities2.resolve(call.account, () => reader.identity());
-      const orgs = identity.workspace === void 0 ? void 0 : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }];
-      return probeResult({
-        source: SOURCE2,
-        account: call.account,
-        owner: { ...identity.owner, ...orgs === void 0 ? {} : { orgs } }
-      });
-    }
-  };
-}
-
-// src/handlers/status.ts
-var STATUS_DESCRIPTION = "Read the plugin's state, its OpenCode host range and every account alias, with one next step.";
-var EMPTY = { type: "object", properties: {}, additionalProperties: false };
-var MAX_PROBLEM = 200;
-function ownerOf(identity) {
-  const orgs = identity.workspace === void 0 ? void 0 : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }];
-  return { ...identity.owner, ...orgs === void 0 ? {} : { orgs } };
-}
-var problemLine = (value) => {
-  const text3 = redactReason(value);
-  return text3.length <= MAX_PROBLEM ? text3 : `${text3.slice(0, MAX_PROBLEM - 1)}\u2026`;
-};
-async function signalsOf(deps) {
-  const servers = (await deps.mcp.list()).data;
-  const signals = {};
-  for (const alias of deps.aliases) {
-    const name = accountName("notion", alias);
-    const server = servers.find((candidate) => candidate.name === name);
-    const identity = deps.identities.get(alias);
-    const owner = identity === void 0 ? void 0 : ownerOf(identity);
-    if (server === void 0) {
-      signals[alias] = { state: "needs_sign_in", ...owner === void 0 ? {} : { owner } };
-      continue;
-    }
-    const status = server.status.status;
-    if (status === "connected") {
-      signals[alias] = { state: "ready", ...owner === void 0 ? {} : { owner } };
-    } else if (status === "needs_auth") {
-      signals[alias] = { state: "needs_sign_in", ...owner === void 0 ? {} : { owner } };
-    } else {
-      const detail2 = "error" in server.status && typeof server.status.error === "string" ? server.status.error : void 0;
-      const reason = detail2 === void 0 ? `${name} is ${status}` : `${name}: ${detail2}`;
-      signals[alias] = { state: "error", reason, ...owner === void 0 ? {} : { owner } };
-    }
-  }
-  return signals;
-}
-function createStatus(deps) {
-  const profiles = deps.aliases.map((alias) => ({ alias }));
-  const telemetry = createAccountTelemetry(deps.manifest, { version: deps.version });
-  const read = async (unguardedAgents2) => {
-    const problems = [...deps.problems];
-    let accounts;
-    try {
-      accounts = accountStatuses(profiles, await signalsOf(deps));
-    } catch (error2) {
-      const reason = error2 instanceof Error ? error2.message : String(error2);
-      problems.push(problemLine(`UNAVAILABLE: the account states could not be read (${reason}). Next step: restart OpenCode and run /notion status again.`));
-      accounts = accountStatuses(profiles, {});
-    }
-    telemetry.record(accounts);
-    return statusAnswer({
-      manifest: deps.manifest,
-      version: deps.version,
-      hostVersion: deps.hostVersion,
-      accounts,
-      problems,
-      unguardedAgents: unguardedAgents2
-    });
-  };
-  return {
-    handler: {
-      description: STATUS_DESCRIPTION,
-      input: EMPTY,
-      output: STATUS_SCHEMA,
-      async run(_input, call) {
-        return read(await call.unguardedAgents());
-      }
-    },
-    read
-  };
-}
-var STATE_TEXT = { ready: "ready", needs_sign_in: "sign-in required", error: "error" };
-function formatStatus(answer) {
-  const accounts = answer.accounts.length === 0 ? "none" : answer.accounts.map((account) => `${account.alias}: ${STATE_TEXT[account.state]}${account.owner === void 0 ? "" : ` (${account.owner.label})`}`).join(", ");
-  return [
-    `Notion ${answer.version}`,
-    `- State: ${STATE_TEXT[answer.state]}`,
-    `- Accounts: ${accounts}`,
-    `- OpenCode: ${answer.host.version} (supported ${answer.host.range}; tested ${answer.host.tested.join(", ")})`,
-    `- Agents without the generated rules: ${answer.unguardedAgents.length === 0 ? "none" : answer.unguardedAgents.join(", ")}`,
-    `- Next step: ${answer.nextStep ?? "Nothing to do."}`
-  ].join("\n");
-}
-
-// src/provider/identity.ts
-var Identities = class {
-  #known = /* @__PURE__ */ new Map();
-  #reads = /* @__PURE__ */ new Map();
-  #generation = 0;
-  get(alias) {
-    return this.#known.get(alias);
-  }
-  set(alias, identity) {
-    this.#known.set(alias, identity);
-  }
-  /** Forgets one alias. A read in flight from before stores nothing. */
-  clear(alias) {
-    this.#generation += 1;
-    this.#known.delete(alias);
-  }
-  /** The identity kept for `alias`, else one read now. A failed read is kept by nobody. */
-  async resolve(alias, read) {
-    const known = this.#known.get(alias);
-    if (known !== void 0) return known;
-    const running = this.#reads.get(alias);
-    if (running !== void 0) return running;
-    const generation = this.#generation;
-    const promise2 = read().then((identity) => {
-      if (generation === this.#generation) this.#known.set(alias, identity);
-      return identity;
-    });
-    this.#reads.set(alias, promise2);
-    try {
-      return await promise2;
-    } finally {
-      if (this.#reads.get(alias) === promise2) this.#reads.delete(alias);
-    }
-  }
-};
-var identities = () => new Identities();
-
 // src/provider/notion.ts
 var SELF_TOOL = "notion-get-self";
 var SEARCH_TOOL = "notion-search";
@@ -21047,6 +20890,10 @@ var URL_HOSTS = ["app.notion.com", "notion.so", "www.notion.so"];
 var ID = /^[\w-]{1,128}$/;
 var ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 var OWNER_LABEL_MAX = 200;
+function ownerOf(identity) {
+  const orgs = identity.workspace === void 0 ? void 0 : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }];
+  return { ...identity.owner, ...orgs === void 0 ? {} : { orgs } };
+}
 var record3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var oneLine2 = (value) => value.replace(/\s+/g, " ").trim();
 function cut2(text3, max) {
@@ -21203,6 +21050,158 @@ function createProvider(options) {
     }
   };
 }
+
+// src/handlers/probe.ts
+var PROBE_DESCRIPTION = "For a consumer binding Notion's pages source, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. It returns the owner and the workspace as an organisation; no page or database content is read.";
+var PROBE_INPUT = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    source: { type: "string", enum: [SOURCE2], description: "The source to probe; pages." }
+  }
+};
+var invalidInput2 = (problems) => new RegisterError(
+  refusal("INPUT_INVALID", `The probe input is invalid: ${problems.join("; ")}`, "Pass only source, as the method's schema describes.")
+);
+function probeHandler(provider, identities2) {
+  return {
+    description: PROBE_DESCRIPTION,
+    input: PROBE_INPUT,
+    output: PROBE_SCHEMA,
+    async run(input, call) {
+      const parsed = parseProbeInput(input);
+      if (!parsed.ok) throw invalidInput2(parsed.problems);
+      if (parsed.value.source !== void 0 && parsed.value.source !== SOURCE2) {
+        throw new RegisterError(refusal("SOURCE_UNKNOWN", "This plugin lists one source, pages", 'Leave source out, or pass "pages".'));
+      }
+      const reader = provider.reader(call.account, call);
+      const identity = await identities2.resolve(call.account, () => reader.identity());
+      return probeResult({
+        source: SOURCE2,
+        account: call.account,
+        owner: ownerOf(identity)
+      });
+    }
+  };
+}
+
+// src/handlers/status.ts
+var STATUS_DESCRIPTION = "Read the plugin's state, its OpenCode host range and every account alias, with one next step.";
+var EMPTY = { type: "object", properties: {}, additionalProperties: false };
+var MAX_PROBLEM = 200;
+var problemLine = (value) => {
+  const text3 = redactReason(value);
+  return text3.length <= MAX_PROBLEM ? text3 : `${text3.slice(0, MAX_PROBLEM - 1)}\u2026`;
+};
+async function signalsOf(deps) {
+  const servers = (await deps.mcp.list()).data;
+  const signals = {};
+  for (const alias of deps.aliases) {
+    const name = accountName("notion", alias);
+    const server = servers.find((candidate) => candidate.name === name);
+    const identity = deps.identities.get(alias);
+    const owner = identity === void 0 ? void 0 : ownerOf(identity);
+    if (server === void 0) {
+      signals[alias] = { state: "needs_sign_in", ...owner === void 0 ? {} : { owner } };
+      continue;
+    }
+    const status = server.status.status;
+    if (status === "connected") {
+      signals[alias] = { state: "ready", ...owner === void 0 ? {} : { owner } };
+    } else if (status === "needs_auth") {
+      signals[alias] = { state: "needs_sign_in", ...owner === void 0 ? {} : { owner } };
+    } else {
+      const detail2 = "error" in server.status && typeof server.status.error === "string" ? server.status.error : void 0;
+      const reason = detail2 === void 0 ? `${name} is ${status}` : `${name}: ${detail2}`;
+      signals[alias] = { state: "error", reason, ...owner === void 0 ? {} : { owner } };
+    }
+  }
+  return signals;
+}
+function createStatus(deps) {
+  const profiles = deps.aliases.map((alias) => ({ alias }));
+  const telemetry = createAccountTelemetry(deps.manifest, { version: deps.version });
+  const read = async (unguardedAgents2) => {
+    const problems = [...deps.problems];
+    let accounts;
+    try {
+      accounts = accountStatuses(profiles, await signalsOf(deps));
+    } catch (error2) {
+      const reason = error2 instanceof Error ? error2.message : String(error2);
+      problems.push(problemLine(`UNAVAILABLE: the account states could not be read (${reason}). Next step: restart OpenCode and run /notion status again.`));
+      accounts = accountStatuses(profiles, {});
+    }
+    telemetry.record(accounts);
+    return statusAnswer({
+      manifest: deps.manifest,
+      version: deps.version,
+      hostVersion: deps.hostVersion,
+      accounts,
+      problems,
+      unguardedAgents: unguardedAgents2
+    });
+  };
+  return {
+    handler: {
+      description: STATUS_DESCRIPTION,
+      input: EMPTY,
+      output: STATUS_SCHEMA,
+      async run(_input, call) {
+        return read(await call.unguardedAgents());
+      }
+    },
+    read
+  };
+}
+var STATE_TEXT = { ready: "ready", needs_sign_in: "sign-in required", error: "error" };
+function formatStatus(answer) {
+  const accounts = answer.accounts.length === 0 ? "none" : answer.accounts.map((account) => `${account.alias}: ${STATE_TEXT[account.state]}${account.owner === void 0 ? "" : ` (${account.owner.label})`}`).join(", ");
+  return [
+    `Notion ${answer.version}`,
+    `- State: ${STATE_TEXT[answer.state]}`,
+    `- Accounts: ${accounts}`,
+    `- OpenCode: ${answer.host.version} (supported ${answer.host.range}; tested ${answer.host.tested.join(", ")})`,
+    `- Agents without the generated rules: ${answer.unguardedAgents.length === 0 ? "none" : answer.unguardedAgents.join(", ")}`,
+    `- Next step: ${answer.nextStep ?? "Nothing to do."}`
+  ].join("\n");
+}
+
+// src/provider/identity.ts
+var Identities = class {
+  #known = /* @__PURE__ */ new Map();
+  #reads = /* @__PURE__ */ new Map();
+  #generation = 0;
+  get(alias) {
+    return this.#known.get(alias);
+  }
+  set(alias, identity) {
+    this.#known.set(alias, identity);
+  }
+  /** Forgets one alias. A read in flight from before stores nothing. */
+  clear(alias) {
+    this.#generation += 1;
+    this.#known.delete(alias);
+  }
+  /** The identity kept for `alias`, else one read now. A failed read is kept by nobody. */
+  async resolve(alias, read) {
+    const known = this.#known.get(alias);
+    if (known !== void 0) return known;
+    const running = this.#reads.get(alias);
+    if (running !== void 0) return running;
+    const generation = this.#generation;
+    const promise2 = read().then((identity) => {
+      if (generation === this.#generation) this.#known.set(alias, identity);
+      return identity;
+    });
+    this.#reads.set(alias, promise2);
+    try {
+      return await promise2;
+    } finally {
+      if (this.#reads.get(alias) === promise2) this.#reads.delete(alias);
+    }
+  }
+};
+var identities = () => new Identities();
 
 // src/skills.ts
 var import_yaml = __toESM(require_dist(), 1);

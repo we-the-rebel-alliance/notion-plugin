@@ -27,5 +27,5 @@ Two aliases, each empty because the vendor's MCP server holds the sign-in:
 An alias map only names the accounts; it never holds a token. Sign each alias in with `/connect` or
 `opencode mcp auth notion-work`, and the vendor's server keeps the credential.
 
-`allowUntestedHost` starts the plugin outside `>=2.4.1 <2.5.0` and marks the host untested in status. It does not
+`allowUntestedHost` starts the plugin outside `>=2.4.1 <2.5.0`. It does not
 change what the plugin may do.

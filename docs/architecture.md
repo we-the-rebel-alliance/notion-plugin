@@ -48,6 +48,15 @@ instance. `probe` and `events_list` share it, concurrent readers of one alias sh
 is kept by nobody. The account watcher clears one alias when its server leaves the connected state. The cache never
 holds page content and never reaches disk.
 
+## The local event log
+
+`status` builds the contract's account telemetry from the manifest and the version, and records each alias's list of
+statuses on every read. When an alias's state changes, the kit appends one event to
+`$XDG_DATA_HOME/opencode/plugin-data/notion/events.jsonl`: its type (`account.signed_in`, `account.signed_out` or
+`account.needs_sign_in`), the alias, the state, and a pseudonym of the owner's id when one was read. It holds no page
+content, no page URL and no credential. The log is local, and a write that fails is dropped, so a read never fails
+because the log could not be written.
+
 ## OpenCode APIs used
 
 | API | Use |

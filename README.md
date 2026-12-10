@@ -48,7 +48,9 @@ their workspace.
   first, one event per page at its last edit, with no page content.
 - **Plan-aware.** The feed refuses a search whose plan dropped the last-edit sort or an author filter, rather than list
   pages in another order.
-- **Nothing stored.** OpenCode holds the sign-in; the plugin keeps only an alias's owner and workspace name in memory.
+- **No content stored.** OpenCode holds the sign-in. The plugin keeps only an alias's owner and workspace name in
+  memory, and writes one local event, naming the alias, its state and a pseudonym of the owner, when that state
+  changes.
 - **Untrusted by default.** Every page and probe answer carries `trust: "untrusted"`, and Notion's text never becomes an
   instruction or a status line.
 - **A tested host.** The plugin runs on OpenCode 2.4.5, and a release outside `>=2.4.1 <2.5.0` is refused with

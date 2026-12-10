@@ -51,7 +51,7 @@ src/status.ts            the /notion command view
 src/watch.ts             the account bus watcher
 skills/notion/           the main skill
 skills/notion-write/     the change-workflow skill
-test/unit/               handlers, provider mapping, cursors, options, status, watcher, repository style
+test/unit/               handlers, provider mapping, cursors, accounts, status, skills, watcher, lockfile, notices, repository style
 test/conformance/        computes fixtures/conformance.json for the synthetic aliases work and personal
 test/host/               the built bundle in the real OpenCode 2.4.5 host
 test/pack/               the packed tarball and its file set
