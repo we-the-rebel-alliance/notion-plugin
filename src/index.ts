@@ -44,7 +44,7 @@ export default Plugin.define({
       probe: probeHandler(provider, cache),
       events_list: eventsHandler(provider, cache),
     }
-    const registration = await register(ctx, manifest, handlers)
+    const registration = await register(ctx, manifest, handlers, { telemetry: { version } })
     const skillsRegistration = await registerSkills(ctx, skills)
     const level = accessLevel(options)
     const rules = level.ok ? rulesFor(manifest, level.value, accounts.aliases) : []

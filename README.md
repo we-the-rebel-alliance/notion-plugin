@@ -31,8 +31,8 @@ their workspace.
   `we-the-rebel-alliance-notion-plugin-<version>.tgz` (the committed `dist/index.js`, its capability manifest at wire
   version 1 and the tested host range `>=2.4.1 <2.5.0`), the `conformance.json` report from `plugin-kit check --json`
   and `SHA256SUMS` for both. No npm package is published.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.4.3`, pinned by tag in `package.json` and by commit
-  `a1c2ddc6f4337d061285081cb70a884ce8891f90` in `package-lock.json`; OpenCode's plugin API `2.4.5`; and Notion's MCP
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.5.0`, pinned by tag in `package.json` and by commit
+  `998140ecede77730e394dbde4dbdbc5fdb253557` in `package-lock.json`; OpenCode's plugin API `2.4.5`; and Notion's MCP
   server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves without a version to
   pin.
 - **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode. `deploy` does not run it.

@@ -20,20 +20,20 @@ afterAll(() => {
 })
 
 /** The events the recorder has written so far, in order. */
-function writtenEvents(): { type: string; data: Record<string, { value: unknown }> }[] {
+function writtenEvents(): { type: string; data: Record<string, unknown> }[] {
   try {
     return readFileSync(eventLog, "utf8")
       .split("\n")
       .filter((line) => line.trim() !== "")
-      .map((line) => JSON.parse(line) as { type: string; data: Record<string, { value: unknown }> })
+      .map((line) => JSON.parse(line) as { type: string; data: Record<string, unknown> })
   } catch {
     return []
   }
 }
 
 /** One event as the test reads it: its type, and the alias its data names. */
-const accountEvents = (events: { type: string; data: Record<string, { value: unknown }> }[]) =>
-  events.map((event) => [event.type, event.data["account"]?.value])
+const accountEvents = (events: { type: string; data: Record<string, unknown> }[]) =>
+  events.map((event) => [event.type, event.data["account"]])
 
 const statusFor = (servers: { name: string; status: { status: string; error?: string } }[]) => {
   const cache = identities()
@@ -89,8 +89,8 @@ describe("status", () => {
 
     await status.read({ ok: true, agents: [] })
     expect(accountEvents(writtenEvents().slice(before))).toEqual([
-      ["account.signed_in.v1", "work"],
-      ["account.needs_sign_in.v1", "personal"],
+      ["account.signed_in@1", "work"],
+      ["account.needs_sign_in@1", "personal"],
     ])
 
     await status.read({ ok: true, agents: [] })
@@ -101,7 +101,7 @@ describe("status", () => {
       { name: "notion-personal", status: { status: "needs_auth" } },
     ]
     await status.read({ ok: true, agents: [] })
-    expect(accountEvents(writtenEvents().slice(before + 2))).toEqual([["account.signed_out.v1", "work"]])
+    expect(accountEvents(writtenEvents().slice(before + 2))).toEqual([["account.signed_out@1", "work"]])
   })
 
   test("a failed server is an error for its alias; a server that never registered asks for a sign-in", async () => {

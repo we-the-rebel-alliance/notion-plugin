@@ -45,7 +45,7 @@ the tag.
 | Artefact | What it holds | Schema or API version |
 |---|---|---|
 | `we-the-rebel-alliance-notion-plugin-<version>.tgz` | The packed repository: the committed `dist/index.js` server entry, `skills/`, `assets/`, `README.md`, `LICENSE` and `NOTICE`. | Capability manifest wire version 1; tested OpenCode range `>=2.4.1 <2.5.0` |
-| `conformance.json` | The `plugin-kit check --json` report: `ok` and every finding from the conformance kit and the repository checks. | The `plugin-kit` report from `plugin-contract` `v0.4.3` |
+| `conformance.json` | The `plugin-kit check --json` report: `ok` and every finding from the conformance kit and the repository checks. | The `plugin-kit` report from `plugin-contract` `v0.5.0` |
 | `SHA256SUMS` | The SHA-256 digest of the tarball and `conformance.json`. | SHA-256 |
 
 Install a release with:
@@ -60,7 +60,7 @@ A Git install does not update by itself: remove the tag you installed and add th
 
 | Source | What it takes | Pin |
 |---|---|---|
-| `@we-the-rebel-alliance/plugin-contract` | The manifest schema, accounts and registration, access rules, events and cursor model, bus, outputs and errors, and the `plugin-kit` conformance and release checks. The runtime modules are bundled into `dist/index.js`; the kit stays a development dependency. | `#v0.4.3` in `package.json`; commit `a1c2ddc6f4337d061285081cb70a884ce8891f90` in `package-lock.json` |
+| `@we-the-rebel-alliance/plugin-contract` | The manifest schema, accounts and registration, access rules, events and cursor model, bus, outputs and errors, and the `plugin-kit` conformance and release checks. The runtime modules are bundled into `dist/index.js`; the kit stays a development dependency. | `#v0.5.0` in `package.json`; commit `998140ecede77730e394dbde4dbdbc5fdb253557` in `package-lock.json` |
 | OpenCode | The public plugin API `@opencode/plugin`, `@opencode/client` and `@opencode/sdk`. The host supplies `@opencode/plugin` at run time, so it is not bundled. | `2.4.5` in `devDependencies`; host range `>=2.4.1 <2.5.0`, tested on `2.4.5` |
 | Notion's MCP server | `notion-get-self` and `notion-search` reads, and every pass-through Notion tool, through OpenCode's executor. | `https://mcp.notion.com/mcp`, OAuth scope `default`; the vendor serves it, so no version is pinned |
 
