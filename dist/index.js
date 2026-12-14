@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/notion-plugin 0.0.7. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/notion-plugin 0.0.8. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -7267,7 +7267,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse3(src, reviver, options) {
+    function parse4(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7308,7 +7308,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse3;
+    exports.parse = parse4;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument;
     exports.stringify = stringify;
@@ -7370,774 +7370,14 @@ var require_dist = __commonJS({
 // src/index.ts
 import { Plugin } from "@opencode/plugin";
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-CCZIVGZL.js
-import { createHash } from "node:crypto";
-var MAX_CURSOR_LENGTH = 1024;
-var CURSOR_VERSION = 2;
-var RESERVED_STATE_KEYS = ["v", "s", "b"];
-var plainObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var BASE64URL = /^[A-Za-z0-9_-]+$/;
-function parse(cursor) {
-  if (typeof cursor !== "string" || cursor.length === 0 || cursor.length > MAX_CURSOR_LENGTH || !BASE64URL.test(cursor)) return void 0;
-  try {
-    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    return plainObject(parsed) ? parsed : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function canonicalScope(scope2) {
-  if (scope2 === void 0) return {};
-  if (!plainObject(scope2)) throw new Error("cursor: a scope must be an object");
-  const out = {};
-  for (const key of Object.keys(scope2).sort()) {
-    const value = scope2[key];
-    if (typeof value === "string") out[key] = value;
-    else if (Array.isArray(value) && value.every((item2) => typeof item2 === "string")) out[key] = [...new Set(value)].sort();
-    else throw new Error(`cursor: the scope key "${key}" must be a string or a list of strings`);
-  }
-  return out;
-}
-function bindingHash(binding) {
-  const canonical = JSON.stringify([binding.plugin, binding.source, binding.account, canonicalScope(binding.scope)]);
-  return createHash("sha256").update(canonical).digest("hex").slice(0, 16);
-}
-function encodeBoundCursor(binding, state) {
-  const reserved = Object.keys(state).find((key) => RESERVED_STATE_KEYS.includes(key));
-  if (reserved !== void 0) throw new Error(`cursor: the state key "${reserved}" is reserved`);
-  const cursor = Buffer.from(JSON.stringify({ v: CURSOR_VERSION, s: binding.source, b: bindingHash(binding), ...state }), "utf8").toString("base64url");
-  if (cursor.length > MAX_CURSOR_LENGTH) throw new Error(`cursor: a cursor for ${binding.plugin}/${binding.source} is ${cursor.length} characters, over ${MAX_CURSOR_LENGTH}`);
-  return cursor;
-}
-function decodeBoundCursor(binding, cursor) {
-  const parsed = parse(cursor);
-  if (!parsed) return { ok: false, reason: "malformed" };
-  if (parsed["v"] !== CURSOR_VERSION || parsed["s"] !== binding.source || parsed["b"] !== bindingHash(binding)) return { ok: false, reason: "foreign" };
-  const { v: _v, s: _s, b: _b, ...state } = parsed;
-  return { ok: true, state };
-}
-
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-QGBHBWMH.js
-var PRIVATE_KEY_BLOCK = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g;
-var SHAPED = Object.freeze([
-  // At a word start, with a key-like tail: 20 or more key characters, letters and digits.
-  ["api key", /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/g, (match) => /\d/.test(match.slice(3)) && /[A-Za-z]/.test(match.slice(3))],
-  ["api key", /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g],
-  ["api key", /\bAIza[0-9A-Za-z_-]{30,}/g],
-  ["api key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
-  ["api key", /\b(?:AccountKey|SharedAccessKey)=[A-Za-z0-9+/]{20,}={0,2}/g],
-  ["token", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{8,}/g],
-  ["token", /\bgithub_pat_[A-Za-z0-9_]{20,}/g],
-  ["token", /\bglpat-[A-Za-z0-9_-]{16,}/g],
-  ["token", /\bxox[bpars]-[A-Za-z0-9-]{10,}/g],
-  ["token", /\bnpm_[A-Za-z0-9]{30,}/g],
-  ["token", /\bhf_[A-Za-z0-9]{30,}/g],
-  ["token", /\bdop_v1_[A-Za-z0-9]{40,}/g],
-  ["token", /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9_/-]{20,}/g],
-  ["token", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g]
-]);
-var BEARER = /\bBearer\s+([A-Za-z0-9._~+/=-]+)/gi;
-var AUTH_HEADER = /\b(?:authorization|x-api-key)\b["']?\s*[:=]\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s,;]+(?:[ \t]+[^\s,;]+)?))/gi;
-var CONNECTION = /\b[a-z][a-z0-9+.-]*:\/\/([^\s:@/]+):([^\s/]*)@[^\s@/]+/gi;
-var CREDENTIAL_KEYS = "api[_-]?key|apikey|access[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key|passphrase|password|passwd|pwd|token|secret";
-var ASSIGNMENT = new RegExp(
-  String.raw`(?<![A-Za-z0-9])([A-Za-z0-9_.-]*?(${CREDENTIAL_KEYS}))["']?((?:[ \t]+(?:is|was))?[ \t]*[:=][ \t]*(?:\r?\n[ \t]*)?)(?:"([^"\n]*)"|'([^'\n]*)'|` + "`([^`\\n]*)`" + String.raw`|([^\s,;&]+))`,
-  "gi"
-);
-var PLACEHOLDER = /^(?:\[[^\]]*\]|<[^>]*>|\{\{.*\}\}|\$\{?[A-Za-z_][\w.]*\}?|%[A-Za-z_]\w*%|\*+|x{3,}|\.{2,}|…|-+|true|false|null|nil|none|undefined|string|str|number|int|bool|required|optional|env|secret|password|token|redacted|placeholder|changeme|example|your[_-]?\w*|(?:process\.env|os\.environ|env)\b.*)$/i;
-var JWT_IO_SAMPLE = /eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ|SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c/;
-var TOKENISH = /^[A-Za-z0-9._~+/=!@#$%^&*()\-:]+$/;
-function documentation(value) {
-  const v = String(value ?? "").trim();
-  return PLACEHOLDER.test(v) || /example/i.test(v) || /x{4,}/i.test(v) || /<[^>]*>/.test(v) || /\byour[-_][\w-]*here\b/i.test(v) || /\$\{|\{\{/.test(v) || JWT_IO_SAMPLE.test(v) || /[…]|\.{3}$/.test(v);
-}
-function codeValue(value) {
-  const v = String(value ?? "").trim();
-  return (
-    // `session.accessToken`, `config.secretKey`: identifiers, not a random token with digits in it.
-    /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+;?$/.test(v) && (v.match(/\d/g) ?? []).length <= 2 || /^(?:await\s+)?[A-Za-z_$][\w$.]*\(/.test(v) || /^(?:~|\.{1,2})?\/[\w./-]*$/.test(v) || /^(?:process\.env|os\.environ|import\.meta\.env)\b/.test(v)
-  );
-}
-function entropy(value) {
-  const counts = /* @__PURE__ */ new Map();
-  for (const char of value) counts.set(char, (counts.get(char) ?? 0) + 1);
-  let bits = 0;
-  for (const count of counts.values()) {
-    const p = count / value.length;
-    bits -= p * Math.log2(p);
-  }
-  return bits;
-}
-function tokenShaped(value, min = 12) {
-  const v = String(value ?? "").trim();
-  return v.length >= min && TOKENISH.test(v) && /\d/.test(v) && /[A-Za-z]/.test(v) && entropy(v) >= 3 && !documentation(v) && !codeValue(v);
-}
-var PROSE_WORDS = new Set(
-  "a an the is are was were be been must should shall will can may not no never always every each at least most of to in on for and or with by from via see use uses used set stored managed rotated rotate required policy characters chars minimum maximum change changed expires expire reset same as one this that it its".split(" ")
-);
-function passphrase(rest) {
-  const line = String(rest ?? "").trim();
-  if (line.length < 16 || /[.!?]$/.test(line)) return false;
-  const words = line.split(/\s+/);
-  return words.length >= 3 && words.length <= 8 && words.every((word) => /^[A-Za-z][A-Za-z'-]*$/.test(word) && !PROSE_WORDS.has(word.toLowerCase()));
-}
-function credentialValue(value, quoted, key, query) {
-  const v = String(value ?? "").trim();
-  if (!v || documentation(v)) return false;
-  if (query) return tokenShaped(v, 16);
-  const loose = /^(?:token|secret)$/i.test(key);
-  if (quoted) return v.length >= (loose ? 8 : 4) && !/^\d+(?:\.\d+)?$/.test(v) && !/^[A-Za-z_$][\w$.]*\(|^\$\{/.test(v);
-  if (codeValue(v) || !TOKENISH.test(v) || /^\d+(?:\.\d+)?$/.test(v)) return false;
-  if (v.length < (loose ? 8 : 6)) return false;
-  return /\d/.test(v) || /[^A-Za-z0-9]/.test(v) || /.[A-Z]/.test(v);
-}
-function secretFindings(text3) {
-  const value = String(text3 ?? "");
-  const findings = [];
-  const add = (kind, index, assignment) => {
-    findings.push(assignment === void 0 ? { kind, index } : { kind, index, assignment });
-  };
-  const privateKey = new RegExp(PRIVATE_KEY_BLOCK.source).exec(value);
-  if (privateKey) add("private key", privateKey.index);
-  for (const [kind, pattern, valid] of SHAPED) {
-    for (const match of value.matchAll(pattern)) if (!documentation(match[0]) && (!valid || valid(match[0]))) add(kind, match.index);
-  }
-  for (const match of value.matchAll(BEARER)) if (tokenShaped(match[1])) add("token", match.index);
-  for (const match of value.matchAll(AUTH_HEADER)) {
-    const v = String(match[1] ?? match[2] ?? match[3] ?? "").trim().replace(/^(?:Bearer|Basic|Token|Bot)\s+/i, "");
-    if (tokenShaped(v)) add("token", match.index);
-  }
-  for (const match of value.matchAll(CONNECTION)) if (match[2].length >= 3 && !documentation(match[2])) add("connection string", match.index);
-  for (const match of value.matchAll(ASSIGNMENT)) {
-    const key = match[2];
-    const quoted = match[4] ?? match[5] ?? match[6];
-    const bare = match[7];
-    const crossed = /\n/.test(match[3]);
-    if (crossed && bare !== void 0 && /^[A-Za-z_][\w.-]*[:=]/.test(bare)) continue;
-    const query = /[?&]/.test(value[match.index - 1] ?? "");
-    const password = /pass|pwd/i.test(key);
-    let credential = credentialValue(quoted ?? bare, quoted !== void 0, key, query);
-    if (!credential && password && quoted === void 0 && !query) {
-      const start = match.index + match[0].length - (bare ?? "").length;
-      const end = value.indexOf("\n", start);
-      credential = passphrase(value.slice(start, end === -1 ? value.length : end));
-    }
-    if (!credential) continue;
-    const written = quoted ?? bare ?? "";
-    const quote = quoted === void 0 ? void 0 : match[4] !== void 0 ? '"' : match[5] !== void 0 ? "'" : "`";
-    const valueIndex = match.index + match[0].length - written.length - (quote === void 0 ? 0 : 1);
-    add(password ? "password" : /token/i.test(key) ? "token" : "api key", match.index, { separator: match[3], quote, valueIndex, value: written });
-  }
-  return findings;
-}
-function secretKinds(text3) {
-  return [...new Set(secretFindings(text3).map((finding) => finding.kind))];
-}
-
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-SLGW2JRE.js
-import { createHash as createHash2 } from "node:crypto";
-var MANIFEST_VERSION = 1;
-var OPENCODE_RANGE = ">=2.4.1 <2.5.0";
-var TESTED_OPENCODE = "2.4.5";
-function hostInRange(version3) {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version3));
-  if (match === null) return false;
-  const [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  return major === 2 && minor === 4 && patch >= 1;
-}
-var PLUGIN_NAME = /^[a-z0-9]{1,31}$/;
-var METHOD_CLASSES = ["read", "write", "send", "share", "delete", "export", "admin"];
-var METHOD_ACCOUNTS = ["optional", "none"];
-var METHOD_EFFECTS = ["ask", "deny"];
-var ACCOUNT_MECHANISMS = ["integration", "mcp", "local"];
-var SOURCE_SIGNALS = ["bus", "mcp-events", "webhook"];
-var COST_CLASSES = ["free", "metered", "billed"];
-var ACTION_EFFECTS = ["local", "notify", "spend", "irreversible"];
-var ERROR_SURFACES = ["status"];
-var TOOL_LIST_EVENTS = ["sign_in", "sign_out", "account_change", "credential_refresh"];
-var MAX_BYTES_LIMIT = 1048576;
-var MAX_BYTES_DEFAULT = 65536;
-var SERVICE_ID_MAX = 128;
-var SERVICE_LABEL_MAX = 64;
-var SERVICE_NAME_MAX = 64;
-var OWNER_ORGS_LIMIT = 5;
-var THUMBNAIL_URL_MAX = 2048;
-var DETAIL_FIELDS = ["external_id", "kind", "occurred_at", "url", "thread", "actors", "labels", "hash"];
-var EVENT_KINDS = ["message", "meeting", "session", "bookmark", "issue", "pr", "commit", "doc", "event", "task", "file"];
-var EXTENSION_SEGMENT_MAX = 32;
-var EXTENSION_NAME = new RegExp(`^x-[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}/[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}$`);
-var EVENT_LIMITS = {
-  source: 64,
-  account: 128,
-  externalId: 512,
-  thread: 512,
-  title: 300,
-  text: 4096,
-  url: 2048,
-  actors: 20,
-  actorRole: 32,
-  actorId: 320,
-  actorName: 200,
-  labels: 20,
-  label: 64,
-  ownerId: 320,
-  ownerLabel: 200,
-  cursor: MAX_CURSOR_LENGTH,
-  scopeKeys: 16,
-  scopeKey: 64,
-  scopeValues: 64,
-  scopeValue: 256,
-  refused: 500,
-  failed: 500,
-  detail: 200,
-  costUnits: 8,
-  /** The identities one actor may carry, and the lengths of each part of one. */
-  identities: 10,
-  identityBasis: 64,
-  /** The metadata one event may carry. */
-  replyTo: 512,
-  domains: 20,
-  domain: 253,
-  sections: 20,
-  sectionHeading: 300,
-  parts: 50,
-  partId: 512,
-  /** The facts one event may carry, and the lengths of their fields. */
-  facts: 20,
-  factKey: 200,
-  factTitle: 300,
-  factAttribute: 120
-};
-var PAGE = { default: 100, min: 1, max: 500 };
-var MAX_PAGE_BYTES = 65536;
-var TRUST = "untrusted";
-var ACTOR_KINDS = ["person", "agent", "bot", "service"];
-var IDENTITY_STRENGTHS = ["strong", "weak"];
-var AUDIENCES = ["dm", "group", "channel", "email", "public"];
-var FACT_TYPES = ["commitment", "person.attribute", "meeting.attended"];
-var REFUSAL_REASONS = ["instruction", "secret", "owner"];
-var REMOVAL_REASONS = ["deleted", "withheld", "expired"];
-var GAP_REASONS = ["expired", "window-truncated"];
-var EVENT_SCHEMA = {
-  type: "object",
-  properties: {
-    source: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.source, pattern: "^[a-z][a-z0-9-]*$" },
-    account: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.account },
-    external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
-    kind: {
-      type: "string",
-      pattern: `^(?:${EVENT_KINDS.join("|")}|x-[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}/[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}})$`
-    },
-    occurred_at: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
-    thread: { type: ["string", "null"], maxLength: EVENT_LIMITS.thread },
-    actors: {
-      type: "array",
-      maxItems: EVENT_LIMITS.actors,
-      items: {
-        type: "object",
-        properties: {
-          role: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorRole, pattern: "^[a-z][a-z0-9_-]*$" },
-          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
-          name: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorName },
-          kind: { type: "string", enum: [...ACTOR_KINDS] },
-          identities: {
-            type: "array",
-            maxItems: EVENT_LIMITS.identities,
-            items: {
-              type: "object",
-              properties: {
-                id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
-                strength: { type: "string", enum: [...IDENTITY_STRENGTHS] },
-                basis: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.identityBasis }
-              },
-              required: ["id", "strength", "basis"],
-              additionalProperties: true
-            }
-          },
-          self: { type: "boolean" }
-        },
-        required: ["role", "id"],
-        additionalProperties: true
-      }
-    },
-    title: { type: "string", maxLength: EVENT_LIMITS.title },
-    text: { type: "string", maxLength: EVENT_LIMITS.text },
-    url: { type: ["string", "null"], maxLength: EVENT_LIMITS.url, pattern: "^https:\\/\\/\\S+$" },
-    labels: { type: "array", maxItems: EVENT_LIMITS.labels, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.label, pattern: "^\\S+$" } },
-    hash: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
-    reply_to: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.replyTo },
-    audience: { type: "string", enum: [...AUDIENCES] },
-    domains: {
-      type: "array",
-      maxItems: EVENT_LIMITS.domains,
-      items: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.domain, pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$" }
-    },
-    sections: {
-      type: "array",
-      maxItems: EVENT_LIMITS.sections,
-      items: {
-        type: "object",
-        properties: {
-          heading: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.sectionHeading },
-          text: { type: "string", maxLength: EVENT_LIMITS.text }
-        },
-        required: ["heading", "text"],
-        additionalProperties: true
-      }
-    },
-    parts: {
-      type: "array",
-      maxItems: EVENT_LIMITS.parts,
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.partId },
-          text: { type: "string", maxLength: EVENT_LIMITS.text },
-          actor: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId }
-        },
-        required: ["id", "text"],
-        additionalProperties: true
-      }
-    },
-    facts: {
-      type: "array",
-      maxItems: EVENT_LIMITS.facts,
-      items: {
-        type: "object",
-        properties: { type: { type: "string", enum: [...FACT_TYPES] } },
-        required: ["type"],
-        additionalProperties: true
-      }
-    },
-    thumbnail: { type: "string", minLength: 1, maxLength: THUMBNAIL_URL_MAX, pattern: "^https:\\/\\/\\S+$" }
-  },
-  required: ["source", "account", "external_id", "kind", "occurred_at", "thread", "actors", "title", "text", "url", "labels", "hash"],
-  additionalProperties: true
-};
-var REMOVAL_SCHEMA = {
-  type: "object",
-  properties: {
-    external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
-    at: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
-    reason: { type: "string", enum: [...REMOVAL_REASONS] }
-  },
-  required: ["external_id", "at", "reason"],
-  additionalProperties: true
-};
-var pageOwnerSchema = {
-  type: "object",
-  properties: {
-    id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
-    label: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerLabel },
-    verified: { const: false },
-    orgs: {
-      type: "array",
-      maxItems: OWNER_ORGS_LIMIT,
-      items: {
-        type: "object",
-        properties: {
-          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
-          label: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerLabel }
-        },
-        required: ["id", "label"],
-        additionalProperties: true
-      }
-    }
-  },
-  required: ["id", "label"],
-  additionalProperties: true
-};
-var scopeValueSchema = { type: "string", minLength: 1, maxLength: EVENT_LIMITS.scopeValue };
-var PAGE_SCHEMA = {
-  type: "object",
-  properties: {
-    source: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.source, pattern: "^[a-z][a-z0-9-]*$" },
-    account: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.account },
-    owner: pageOwnerSchema,
-    events: { type: "array", items: EVENT_SCHEMA },
-    cursor: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.cursor },
-    more: { type: "boolean" },
-    trust: { const: TRUST },
-    scope: {
-      type: "object",
-      maxProperties: EVENT_LIMITS.scopeKeys,
-      propertyNames: { pattern: "^[a-z][A-Za-z0-9_-]*$", maxLength: EVENT_LIMITS.scopeKey },
-      additionalProperties: {
-        anyOf: [scopeValueSchema, { type: "array", maxItems: EVENT_LIMITS.scopeValues, uniqueItems: true, items: scopeValueSchema }]
-      }
-    },
-    refused: {
-      type: "array",
-      maxItems: EVENT_LIMITS.refused,
-      items: {
-        type: "object",
-        properties: {
-          external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
-          reason: { type: "string", enum: [...REFUSAL_REASONS] },
-          detail: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.detail }
-        },
-        required: ["external_id", "reason"],
-        additionalProperties: true
-      }
-    },
-    failed: {
-      type: "array",
-      maxItems: EVENT_LIMITS.failed,
-      items: {
-        type: "object",
-        properties: {
-          external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
-          code: { type: "string", pattern: "^[A-Z][A-Z0-9_]*$" },
-          retryAfterSec: { type: "integer", minimum: 0 }
-        },
-        required: ["external_id", "code"],
-        additionalProperties: true
-      }
-    },
-    removals: { type: "array", maxItems: EVENT_LIMITS.refused, items: REMOVAL_SCHEMA },
-    gap: {
-      type: "object",
-      properties: {
-        reason: { type: "string", enum: [...GAP_REASONS] },
-        since: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
-      },
-      required: ["reason", "since"],
-      additionalProperties: true
-    },
-    cost: {
-      type: "object",
-      properties: {
-        units: {
-          type: "array",
-          maxItems: EVENT_LIMITS.costUnits,
-          items: {
-            type: "object",
-            properties: {
-              per: { type: "string", minLength: 1, pattern: "^[a-z][a-z0-9_-]*$" },
-              count: { type: "integer", minimum: 0 }
-            },
-            required: ["per", "count"],
-            additionalProperties: true
-          }
-        },
-        usd: { type: "number", minimum: 0 }
-      },
-      required: ["units"],
-      additionalProperties: true
-    },
-    plugin: { type: "string", minLength: 1, maxLength: 214 },
-    asOf: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
-  },
-  required: ["source", "account", "owner", "events", "cursor", "more", "trust"],
-  additionalProperties: true
-};
-var EVENTS_LIST_INPUT_SCHEMA = {
-  type: "object",
-  properties: {
-    source: { type: "string" },
-    cursor: { type: "string" },
-    since: { type: "string" },
-    limit: { type: "integer", minimum: PAGE.min, maximum: PAGE.max },
-    scope: { type: "object" }
-  },
-  additionalProperties: false
-};
-var ERROR_CODES = [
-  "NEEDS_SIGN_IN",
-  "SCOPE_MISSING",
-  "ACCOUNT_REQUIRED",
-  "ACCOUNT_UNKNOWN",
-  "ACCOUNT_MISMATCH",
-  "CURSOR_INVALID",
-  "CURSOR_EXPIRED",
-  "RATE_LIMITED",
-  "BUDGET_EXCEEDED",
-  "SOURCE_DISABLED",
-  "TOO_LARGE",
-  "INPUT_INVALID",
-  "SOURCE_UNKNOWN",
-  "SCHEMA_VIOLATION",
-  "PERMISSION_DENIED",
-  "PLAN_INVALID",
-  "PLAN_USED",
-  "GRANT_INVALID",
-  "HOST_UNTESTED",
-  "OPTIONS_INVALID",
-  "UNAVAILABLE"
-];
-function errorCodeOf(code) {
-  return ERROR_CODES.includes(code) ? code : void 0;
-}
-var SINCE_PATTERN = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
-var SOURCE_PATTERN = /^[a-z][a-z0-9-]*$/;
-var SCOPE_KEY_PATTERN = /^[a-z][A-Za-z0-9_-]*$/;
-var INPUT_KEYS = ["since", "cursor", "limit", "account", "source"];
-var hasControl = (text22) => [...text22].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
-var plainObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-function sinceTime(since) {
-  if (!SINCE_PATTERN.test(since)) return void 0;
-  const time3 = Date.parse(since.length === 10 ? `${since}T00:00:00Z` : since);
-  return Number.isFinite(time3) ? time3 : void 0;
-}
-var scopeValue = (value) => typeof value === "string" && value.length > 0 && value.length <= EVENT_LIMITS.scopeValue && !hasControl(value);
-function scopeProblems(scope2, keys) {
-  if (!plainObject2(scope2)) return [`"scope" must be an object of the source's scope keys`];
-  const problems = [];
-  const entries = Object.entries(scope2);
-  if (entries.length > EVENT_LIMITS.scopeKeys) problems.push(`"scope" has more than ${EVENT_LIMITS.scopeKeys} keys`);
-  for (const [key, value] of entries) {
-    if (!keys.includes(key)) {
-      problems.push(SCOPE_KEY_PATTERN.test(key) && key.length <= EVENT_LIMITS.scopeKey ? `"scope.${key}" is not a scope key of this source` : `"scope" has a key that is not a scope key of this source`);
-      continue;
-    }
-    const ok = scopeValue(value) || Array.isArray(value) && value.length <= EVENT_LIMITS.scopeValues && value.every(scopeValue);
-    if (!ok) problems.push(`"scope.${key}" must be a value, or a list of at most ${EVENT_LIMITS.scopeValues} values, of at most ${EVENT_LIMITS.scopeValue} characters`);
-  }
-  return problems;
-}
-function parseEventsListInput(input, options = {}) {
-  const value = input === void 0 || input === null ? {} : input;
-  if (!plainObject2(value)) return { ok: false, problems: ["the input must be an object"] };
-  const scoped = (options.scopeKeys?.length ?? 0) > 0;
-  const thumbnails = options.thumbnails === true;
-  const known = [...INPUT_KEYS, ...scoped ? ["scope"] : [], ...thumbnails ? ["thumbnails"] : []];
-  const problems = Object.keys(value).filter((key) => !known.includes(key)).map((key) => `"${key}" is not an input of events_list`);
-  const { since, cursor, limit, account, source: source2, scope: scope2 } = value;
-  let time3;
-  if (since !== void 0) {
-    time3 = typeof since === "string" ? sinceTime(since) : void 0;
-    if (time3 === void 0) problems.push(`"since" must be an ISO date, or an ISO date-time with Z or an offset`);
-  }
-  if (cursor !== void 0 && (typeof cursor !== "string" || cursor.length === 0 || cursor.length > EVENT_LIMITS.cursor)) {
-    problems.push(`"cursor" must be a cursor from a previous result`);
-  }
-  if (limit !== void 0 && (typeof limit !== "number" || !Number.isInteger(limit) || limit < PAGE.min || limit > PAGE.max)) {
-    problems.push(`"limit" must be an integer from ${PAGE.min} to ${PAGE.max}`);
-  }
-  if (account !== void 0 && (typeof account !== "string" || account.length === 0 || account.length > EVENT_LIMITS.account || hasControl(account))) {
-    problems.push(`"account" must be a non-empty account name of at most ${EVENT_LIMITS.account} characters`);
-  }
-  if (source2 !== void 0 && (typeof source2 !== "string" || source2.length > EVENT_LIMITS.source || !SOURCE_PATTERN.test(source2))) {
-    problems.push(`"source" must be a source's name, a lowercase word such as gmail`);
-  }
-  if (value["thumbnails"] !== void 0 && value["thumbnails"] !== true) problems.push(`"thumbnails" must be true, or left out`);
-  if (scoped && scope2 !== void 0) problems.push(...scopeProblems(scope2, options.scopeKeys));
-  if (problems.length > 0) return { ok: false, problems };
-  return {
-    ok: true,
-    value: {
-      ...time3 === void 0 ? {} : { since: time3 },
-      ...cursor === void 0 ? {} : { cursor },
-      limit: limit ?? PAGE.default,
-      ...account === void 0 ? {} : { account },
-      ...source2 === void 0 ? {} : { source: source2 },
-      ...scoped && scope2 !== void 0 ? { scope: canonicalScope(scope2) } : {},
-      ...thumbnails && value["thumbnails"] === true ? { thumbnails: true } : {}
-    }
-  };
-}
-function cut(text22, max) {
-  if (text22.length <= max) return text22;
-  let end = Math.max(0, max - 1);
-  const code = text22.charCodeAt(end - 1);
-  if (end > 0 && code >= 55296 && code <= 56319) end--;
-  return `${text22.slice(0, end)}\u2026`;
-}
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (typeof value === "object" && value !== null) {
-    const entries = Object.keys(value).filter((key) => value[key] !== void 0);
-    return Object.fromEntries(entries.sort().map((key) => [key, stable(value[key])]));
-  }
-  return value;
-}
-var HASHED_EVENT_FIELDS = ["reply_to", "audience", "domains", "sections", "parts", "facts"];
-function actorFields(actor) {
-  const base = [actor.role, actor.id, actor.name ?? null];
-  const extra = stable({ kind: actor.kind, identities: actor.identities, self: actor.self });
-  return Object.keys(extra).length === 0 ? base : [...base, extra];
-}
-function eventHash(event) {
-  const fields = [
-    event.source,
-    event.account,
-    event.external_id,
-    event.kind,
-    event.occurred_at,
-    event.thread,
-    event.actors.map(actorFields),
-    event.title,
-    event.text,
-    event.url,
-    event.labels
-  ];
-  for (const key of HASHED_EVENT_FIELDS) {
-    const value = event[key];
-    if (value !== void 0) fields.push([key, stable(value)]);
-  }
-  return `sha256:${createHash2("sha256").update(JSON.stringify(fields)).digest("hex")}`;
-}
-var clean = (text22) => text22.replaceAll("\0", "");
-var oneLine = (text22) => clean(text22).replace(/\s+/g, " ").trim();
-function makeEvent(draft) {
-  const time3 = draft.occurred_at instanceof Date ? draft.occurred_at.getTime() : typeof draft.occurred_at === "number" ? draft.occurred_at : Date.parse(draft.occurred_at);
-  if (!Number.isFinite(time3)) throw new Error("events-list: an event's occurred_at is not a time");
-  const seen = /* @__PURE__ */ new Set();
-  const actors = [];
-  for (const actor of draft.actors ?? []) {
-    const role = oneLine(actor.role).toLowerCase();
-    const id = oneLine(actor.id);
-    const key = `${role}\0${id}`;
-    if (!role || !id || seen.has(key) || actors.length >= EVENT_LIMITS.actors) continue;
-    seen.add(key);
-    const name = actor.name ? cut(oneLine(actor.name), EVENT_LIMITS.actorName) : "";
-    actors.push({
-      role,
-      id,
-      ...name ? { name } : {},
-      ...actor.kind === void 0 ? {} : { kind: actor.kind },
-      // An empty list says nothing, and is left out so the actor hashes as if it had none.
-      ...actor.identities === void 0 || actor.identities.length === 0 ? {} : { identities: [...actor.identities] },
-      ...actor.self === void 0 ? {} : { self: actor.self }
-    });
-  }
-  const labels = [...new Set((draft.labels ?? []).map((label) => oneLine(label).replace(/\s/g, "-")).filter((label) => label.length > 0 && label.length <= EVENT_LIMITS.label))].slice(0, EVENT_LIMITS.labels);
-  const url2 = draft.url && /^https:\/\/\S+$/.test(draft.url) && draft.url.length <= EVENT_LIMITS.url ? draft.url : null;
-  const thread2 = draft.thread ? oneLine(draft.thread) || null : null;
-  const replyTo = draft.reply_to ? cut(oneLine(draft.reply_to), EVENT_LIMITS.replyTo) : void 0;
-  const domains = draft.domains === void 0 ? void 0 : [...new Set(draft.domains.map((domain2) => oneLine(domain2).toLowerCase()))].filter((domain2) => domain2.length > 0);
-  const sections = draft.sections?.map((section) => ({ heading: cut(oneLine(section.heading), EVENT_LIMITS.sectionHeading), text: cut(clean(section.text), EVENT_LIMITS.text) })).filter((section) => section.heading.length > 0);
-  const parts = draft.parts?.map((part) => {
-    const id = cut(oneLine(part.id), EVENT_LIMITS.partId);
-    const actor = part.actor === void 0 ? "" : oneLine(part.actor);
-    return { id, text: cut(clean(part.text), EVENT_LIMITS.text), ...actor ? { actor } : {} };
-  }).filter((part) => part.id.length > 0);
-  const thumbnail = typeof draft.thumbnail === "string" && draft.thumbnail.length <= THUMBNAIL_URL_MAX && /^https:\/\/\S+$/.test(draft.thumbnail) ? draft.thumbnail : void 0;
-  const event = {
-    source: draft.source,
-    account: draft.account,
-    external_id: draft.external_id,
-    kind: draft.kind,
-    occurred_at: new Date(time3).toISOString(),
-    thread: thread2,
-    actors,
-    title: cut(oneLine(draft.title ?? ""), EVENT_LIMITS.title),
-    text: cut(clean(draft.text ?? "").trim(), EVENT_LIMITS.text),
-    url: url2,
-    labels,
-    ...replyTo === void 0 ? {} : { reply_to: replyTo },
-    ...draft.audience === void 0 || draft.audience === null ? {} : { audience: draft.audience },
-    ...domains === void 0 || domains.length === 0 ? {} : { domains },
-    ...sections === void 0 || sections.length === 0 ? {} : { sections },
-    ...parts === void 0 || parts.length === 0 ? {} : { parts },
-    ...draft.facts === void 0 || draft.facts.length === 0 ? {} : { facts: [...draft.facts] },
-    ...thumbnail === void 0 ? {} : { thumbnail }
-  };
-  return { ...event, hash: eventHash(event) };
-}
-function fitPage(events2, limit, maxBytes = MAX_PAGE_BYTES) {
-  let bytes = 2048;
-  let count = 0;
-  for (const event of events2) {
-    if (count >= limit) break;
-    bytes += Buffer.byteLength(JSON.stringify(event)) + 1;
-    if (count > 0 && bytes > maxBytes) break;
-    count++;
-  }
-  return count;
-}
-function screenEvents(events2, options = {}) {
-  const detect = options.secrets ?? secretKinds;
-  const kept = [];
-  const refused = [];
-  for (const event of events2) {
-    if (options.ownedBy && !options.ownedBy(event)) {
-      refused.push({ external_id: event.external_id, reason: "owner" });
-      continue;
-    }
-    const kinds = detect([event.title, event.text].filter(Boolean).join("\n"));
-    if (kinds.length > 0) {
-      refused.push({ external_id: event.external_id, reason: "secret", detail: cut(`holds a secret (${kinds.join(", ")})`, EVENT_LIMITS.detail) });
-      continue;
-    }
-    if (options.instruction?.(event)) {
-      refused.push({ external_id: event.external_id, reason: "instruction" });
-      continue;
-    }
-    kept.push(event);
-  }
-  return { events: kept, refused };
-}
-var PROBE_SCHEMA = {
-  type: "object",
-  properties: {
-    source: { type: "string", minLength: 1 },
-    account: { type: "string", minLength: 1 },
-    owner: { type: "object", additionalProperties: true },
-    scopes: { type: "array", items: { type: "string" } },
-    cost: { type: "object", additionalProperties: true },
-    trust: { type: "string", enum: [TRUST] }
-  },
-  required: ["account", "owner", "trust"],
-  additionalProperties: false
-};
-function parseProbeInput(input) {
-  const value = input === void 0 || input === null ? {} : input;
-  if (!plainObject2(value)) return { ok: false, problems: ["the input must be an object"] };
-  const problems = Object.keys(value).filter((key) => key !== "source" && key !== "account").map((key) => `"${key}" is not an input of probe`);
-  const { source: source2, account } = value;
-  if (source2 !== void 0 && (typeof source2 !== "string" || source2.length > EVENT_LIMITS.source || !SOURCE_PATTERN.test(source2))) {
-    problems.push(`"source" must be a source's name, a lowercase word such as gmail`);
-  }
-  if (account !== void 0 && (typeof account !== "string" || account.length === 0 || account.length > EVENT_LIMITS.account || hasControl(account))) {
-    problems.push(`"account" must be a non-empty account name of at most ${EVENT_LIMITS.account} characters`);
-  }
-  if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, value: { ...source2 === void 0 ? {} : { source: source2 }, ...account === void 0 ? {} : { account } } };
-}
-function probeResult(identity, extras = {}) {
-  return {
-    source: identity.source,
-    account: identity.account,
-    owner: {
-      id: identity.owner.id,
-      label: identity.owner.label,
-      ...identity.owner.verified === void 0 ? {} : { verified: identity.owner.verified },
-      ...identity.owner.orgs === void 0 ? {} : { orgs: identity.owner.orgs }
-    },
-    ...extras.scopes === void 0 ? {} : { scopes: [...new Set(extras.scopes)] },
-    ...extras.cost === void 0 ? {} : { cost: extras.cost },
-    trust: TRUST
-  };
-}
-function eventsListResult(identity, events2, cursor, more, extras = {}) {
-  return {
-    source: identity.source,
-    account: identity.account,
-    owner: identity.owner,
-    events: [...events2],
-    cursor,
-    more,
-    trust: TRUST,
-    ...extras.scope === void 0 ? {} : { scope: canonicalScope(extras.scope) },
-    ...extras.refused && extras.refused.length > 0 ? { refused: [...extras.refused] } : {},
-    ...extras.failed && extras.failed.length > 0 ? { failed: [...extras.failed] } : {},
-    ...extras.removals && extras.removals.length > 0 ? { removals: [...extras.removals] } : {},
-    ...extras.gap === void 0 ? {} : { gap: extras.gap },
-    ...extras.cost === void 0 ? {} : { cost: extras.cost },
-    ...extras.plugin === void 0 ? {} : { plugin: extras.plugin },
-    ...extras.asOf === void 0 ? {} : { asOf: extras.asOf }
-  };
-}
-
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-XHLKZLCA.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-FNUAQW3N.js
 var __defProp2 = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
     __defProp2(target, name, { get: all[name], enumerable: true });
 };
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-QRRIK3CO.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-7RS3VU57.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -9419,7 +8659,7 @@ var _parse = (_Err) => {
   };
   return fn;
 };
-var parse2 = /* @__PURE__ */ _parse($ZodRealError);
+var parse = /* @__PURE__ */ _parse($ZodRealError);
 var _parseAsync = (_Err) => {
   const fn = async (schema, value, _ctx, params) => {
     const ctx = _ctx ? { ..._ctx, async: true } : { async: true };
@@ -9505,17 +8745,17 @@ var validateAsync = async (schema, value, _ctx) => {
   return result.issues.length === 0;
 };
 var _encode = (_Err) => {
-  const parse3 = _parse(_Err);
+  const parse32 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
     const ctx = _ctx ? { ..._ctx, direction: "backward" } : { direction: "backward" };
-    return parse3(schema, value, ctx, finalizeParams(fn, _params));
+    return parse32(schema, value, ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
 var _decode = (_Err) => {
-  const parse3 = _parse(_Err);
+  const parse32 = _parse(_Err);
   const fn = (schema, value, _ctx, _params) => {
-    return parse3(schema, value, _ctx, finalizeParams(fn, _params));
+    return parse32(schema, value, _ctx, finalizeParams(fn, _params));
   };
   return fn;
 };
@@ -10993,7 +10233,7 @@ function capSize(inst, size) {
   if (!caps.length)
     return;
   const cap = Math.min(...caps.map((c) => c[0]));
-  const parse3 = inst._zod.parse;
+  const parse32 = inst._zod.parse;
   inst._zod.parse = (payload, ctx) => {
     const n = size(payload.value);
     if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
@@ -11007,7 +10247,7 @@ function capSize(inst, size) {
         }
       }
     }
-    return parse3(payload, ctx);
+    return parse32(payload, ctx);
   };
 }
 var arraySize = (input) => Array.isArray(input) ? input.length : -1;
@@ -12540,10 +11780,10 @@ var $ZodFunction = /* @__PURE__ */ $constructor("$ZodFunction", (inst, def) => {
       throw new Error("implement() must be called with a function");
     }
     return Object.defineProperty(function(...args) {
-      const parsedArgs = inst._def.input ? parse2(inst._def.input, args) : args;
+      const parsedArgs = inst._def.input ? parse(inst._def.input, args) : args;
       const result = Reflect.apply(func, this, parsedArgs);
       if (inst._def.output) {
-        return parse2(inst._def.output, result);
+        return parse(inst._def.output, result);
       }
       return result;
     }, "_zod", { value: inst._zod, enumerable: false });
@@ -12682,7 +11922,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve2) {
+function isRecursive(inst, stack, resolve3) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -12692,7 +11932,7 @@ function isRecursive(inst, stack, resolve2) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve2);
+      const answer = isRecursive(child, stack, resolve3);
       if (answer > result)
         result = answer;
     }
@@ -12703,7 +11943,7 @@ function isRecursive(inst, stack, resolve2) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve3) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -12767,7 +12007,7 @@ function isRecursive(inst, stack, resolve2) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve3 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -15286,7 +14526,7 @@ var initializer2 = (inst, issues) => {
 var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, void 0, {
   Parent: Error
 });
-var parse22 = /* @__PURE__ */ _parse(ZodRealError);
+var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse = /* @__PURE__ */ _safeParse(ZodRealError);
 var safeParseAsync = /* @__PURE__ */ _safeParseAsync(ZodRealError);
@@ -15421,7 +14661,7 @@ var ZodType = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
     util_exports.own(this, "~standard", value);
   },
   parse: function _parse2(data, params) {
-    return parse22(this, data, params, { callee: _parse2 });
+    return parse2(this, data, params, { callee: _parse2 });
   },
   parseAsync: async function _parseAsync2(data, params) {
     return await parseAsync2(this, data, params, { callee: _parseAsync2 });
@@ -17516,7 +16756,771 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-LWGPV2QF.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-7X5ATUPA.js
+import { createHash } from "node:crypto";
+var MAX_CURSOR_LENGTH = 1024;
+var CURSOR_VERSION = 2;
+var RESERVED_STATE_KEYS = ["v", "s", "b"];
+var plainObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var BASE64URL = /^[A-Za-z0-9_-]+$/;
+function parse3(cursor) {
+  if (typeof cursor !== "string" || cursor.length === 0 || cursor.length > MAX_CURSOR_LENGTH || !BASE64URL.test(cursor)) return void 0;
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    return plainObject(parsed) ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function canonicalScope(scope2) {
+  if (scope2 === void 0) return {};
+  if (!plainObject(scope2)) throw new Error("cursor: a scope must be an object");
+  const out = {};
+  for (const key of Object.keys(scope2).sort()) {
+    const value = scope2[key];
+    if (typeof value === "string") out[key] = value;
+    else if (Array.isArray(value) && value.every((item2) => typeof item2 === "string")) out[key] = [...new Set(value)].sort();
+    else throw new Error(`cursor: the scope key "${key}" must be a string or a list of strings`);
+  }
+  return out;
+}
+function bindingHash(binding) {
+  const canonical = JSON.stringify([binding.plugin, binding.source, binding.account, canonicalScope(binding.scope)]);
+  return createHash("sha256").update(canonical).digest("hex").slice(0, 16);
+}
+function encodeBoundCursor(binding, state) {
+  const reserved = Object.keys(state).find((key) => RESERVED_STATE_KEYS.includes(key));
+  if (reserved !== void 0) throw new Error(`cursor: the state key "${reserved}" is reserved`);
+  const cursor = Buffer.from(JSON.stringify({ v: CURSOR_VERSION, s: binding.source, b: bindingHash(binding), ...state }), "utf8").toString("base64url");
+  if (cursor.length > MAX_CURSOR_LENGTH) throw new Error(`cursor: a cursor for ${binding.plugin}/${binding.source} is ${cursor.length} characters, over ${MAX_CURSOR_LENGTH}`);
+  return cursor;
+}
+function decodeBoundCursor(binding, cursor) {
+  const parsed = parse3(cursor);
+  if (!parsed) return { ok: false, reason: "malformed" };
+  if (parsed["v"] !== CURSOR_VERSION || parsed["s"] !== binding.source || parsed["b"] !== bindingHash(binding)) return { ok: false, reason: "foreign" };
+  const { v: _v, s: _s, b: _b, ...state } = parsed;
+  return { ok: true, state };
+}
+
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-SCC75W7U.js
+var MANIFEST_VERSION = 1;
+var OPENCODE_RANGE = ">=2.4.5 <2.6.0";
+var TESTED_OPENCODE = "2.5.1";
+function hostInRange(version3) {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version3));
+  if (match === null) return false;
+  const [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  return major === 2 && minor === 5 && patch >= 1 || major === 2 && minor === 4 && patch >= 5;
+}
+var AUDIENCE_NAME = /^[a-z][a-z0-9._-]{0,63}$/;
+var AUDIENCES_LIMIT = 16;
+var PLUGIN_NAME = /^[a-z0-9]{1,31}$/;
+var METHOD_CLASSES = ["read", "write", "send", "share", "delete", "export", "admin"];
+var METHOD_ACCOUNTS = ["optional", "none"];
+var METHOD_EFFECTS = ["ask", "deny"];
+var ACCOUNT_MECHANISMS = ["integration", "mcp", "local"];
+var SOURCE_SIGNALS = ["bus", "mcp-events", "webhook"];
+var COST_CLASSES = ["free", "metered", "billed"];
+var ACTION_EFFECTS = ["local", "notify", "spend", "irreversible"];
+var ERROR_SURFACES = ["status"];
+var TOOL_LIST_EVENTS = ["sign_in", "sign_out", "account_change", "credential_refresh"];
+var MAX_BYTES_LIMIT = 1048576;
+var MAX_BYTES_DEFAULT = 65536;
+var SERVICE_ID_MAX = 128;
+var SERVICE_LABEL_MAX = 64;
+var SERVICE_NAME_MAX = 64;
+var OWNER_ORGS_LIMIT = 5;
+var THUMBNAIL_URL_MAX = 2048;
+var DETAIL_FIELDS = ["external_id", "kind", "occurred_at", "url", "thread", "actors", "labels", "hash"];
+
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4K3SASVI.js
+var PRIVATE_KEY_BLOCK = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g;
+var SHAPED = Object.freeze([
+  // At a word start, with a key-like tail: 20 or more key characters, letters and digits.
+  ["api key", /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}/g, (match) => /\d/.test(match.slice(3)) && /[A-Za-z]/.test(match.slice(3))],
+  ["api key", /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g],
+  ["api key", /\bAIza[0-9A-Za-z_-]{30,}/g],
+  ["api key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
+  ["api key", /\b(?:AccountKey|SharedAccessKey)=[A-Za-z0-9+/]{20,}={0,2}/g],
+  ["token", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{8,}/g],
+  ["token", /\bgithub_pat_[A-Za-z0-9_]{20,}/g],
+  ["token", /\bglpat-[A-Za-z0-9_-]{16,}/g],
+  ["token", /\bxox[bpars]-[A-Za-z0-9-]{10,}/g],
+  ["token", /\bnpm_[A-Za-z0-9]{30,}/g],
+  ["token", /\bhf_[A-Za-z0-9]{30,}/g],
+  ["token", /\bdop_v1_[A-Za-z0-9]{40,}/g],
+  ["token", /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9_/-]{20,}/g],
+  ["token", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g]
+]);
+var BEARER = /\bBearer\s+([A-Za-z0-9._~+/=-]+)/gi;
+var AUTH_HEADER = /\b(?:authorization|x-api-key)\b["']?\s*[:=]\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s,;]+(?:[ \t]+[^\s,;]+)?))/gi;
+var CONNECTION = /\b[a-z][a-z0-9+.-]*:\/\/([^\s:@/]+):([^\s/]*)@[^\s@/]+/gi;
+var CREDENTIAL_KEYS = "api[_-]?key|apikey|access[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key|passphrase|password|passwd|pwd|token|secret";
+var ASSIGNMENT = new RegExp(
+  String.raw`(?<![A-Za-z0-9])([A-Za-z0-9_.-]*?(${CREDENTIAL_KEYS}))["']?((?:[ \t]+(?:is|was))?[ \t]*[:=][ \t]*(?:\r?\n[ \t]*)?)(?:"([^"\n]*)"|'([^'\n]*)'|` + "`([^`\\n]*)`" + String.raw`|([^\s,;&]+))`,
+  "gi"
+);
+var PLACEHOLDER = /^(?:\[[^\]]*\]|<[^>]*>|\{\{.*\}\}|\$\{?[A-Za-z_][\w.]*\}?|%[A-Za-z_]\w*%|\*+|x{3,}|\.{2,}|…|-+|true|false|null|nil|none|undefined|string|str|number|int|bool|required|optional|env|secret|password|token|redacted|placeholder|changeme|example|your[_-]?\w*|(?:process\.env|os\.environ|env)\b.*)$/i;
+var JWT_IO_SAMPLE = /eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ|SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c/;
+var TOKENISH = /^[A-Za-z0-9._~+/=!@#$%^&*()\-:]+$/;
+function documentation(value) {
+  const v = String(value ?? "").trim();
+  return PLACEHOLDER.test(v) || /example/i.test(v) || /x{4,}/i.test(v) || /<[^>]*>/.test(v) || /\byour[-_][\w-]*here\b/i.test(v) || /\$\{|\{\{/.test(v) || JWT_IO_SAMPLE.test(v) || /[…]|\.{3}$/.test(v);
+}
+function codeValue(value) {
+  const v = String(value ?? "").trim();
+  return (
+    // `session.accessToken`, `config.secretKey`: identifiers, not a random token with digits in it.
+    /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+;?$/.test(v) && (v.match(/\d/g) ?? []).length <= 2 || /^(?:await\s+)?[A-Za-z_$][\w$.]*\(/.test(v) || /^(?:~|\.{1,2})?\/[\w./-]*$/.test(v) || /^(?:process\.env|os\.environ|import\.meta\.env)\b/.test(v)
+  );
+}
+function entropy(value) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const char of value) counts.set(char, (counts.get(char) ?? 0) + 1);
+  let bits = 0;
+  for (const count of counts.values()) {
+    const p = count / value.length;
+    bits -= p * Math.log2(p);
+  }
+  return bits;
+}
+function tokenShaped(value, min = 12) {
+  const v = String(value ?? "").trim();
+  return v.length >= min && TOKENISH.test(v) && /\d/.test(v) && /[A-Za-z]/.test(v) && entropy(v) >= 3 && !documentation(v) && !codeValue(v);
+}
+var PROSE_WORDS = new Set(
+  "a an the is are was were be been must should shall will can may not no never always every each at least most of to in on for and or with by from via see use uses used set stored managed rotated rotate required policy characters chars minimum maximum change changed expires expire reset same as one this that it its".split(" ")
+);
+function passphrase(rest) {
+  const line = String(rest ?? "").trim();
+  if (line.length < 16 || /[.!?]$/.test(line)) return false;
+  const words = line.split(/\s+/);
+  return words.length >= 3 && words.length <= 8 && words.every((word) => /^[A-Za-z][A-Za-z'-]*$/.test(word) && !PROSE_WORDS.has(word.toLowerCase()));
+}
+function credentialValue(value, quoted, key, query) {
+  const v = String(value ?? "").trim();
+  if (!v || documentation(v)) return false;
+  if (query) return tokenShaped(v, 16);
+  const loose = /^(?:token|secret)$/i.test(key);
+  if (quoted) return v.length >= (loose ? 8 : 4) && !/^\d+(?:\.\d+)?$/.test(v) && !/^[A-Za-z_$][\w$.]*\(|^\$\{/.test(v);
+  if (codeValue(v) || !TOKENISH.test(v) || /^\d+(?:\.\d+)?$/.test(v)) return false;
+  if (v.length < (loose ? 8 : 6)) return false;
+  return /\d/.test(v) || /[^A-Za-z0-9]/.test(v) || /.[A-Z]/.test(v);
+}
+function secretFindings(text3) {
+  const value = String(text3 ?? "");
+  const findings = [];
+  const add = (kind, index, assignment) => {
+    findings.push(assignment === void 0 ? { kind, index } : { kind, index, assignment });
+  };
+  const privateKey = new RegExp(PRIVATE_KEY_BLOCK.source).exec(value);
+  if (privateKey) add("private key", privateKey.index);
+  for (const [kind, pattern, valid] of SHAPED) {
+    for (const match of value.matchAll(pattern)) if (!documentation(match[0]) && (!valid || valid(match[0]))) add(kind, match.index);
+  }
+  for (const match of value.matchAll(BEARER)) if (tokenShaped(match[1])) add("token", match.index);
+  for (const match of value.matchAll(AUTH_HEADER)) {
+    const v = String(match[1] ?? match[2] ?? match[3] ?? "").trim().replace(/^(?:Bearer|Basic|Token|Bot)\s+/i, "");
+    if (tokenShaped(v)) add("token", match.index);
+  }
+  for (const match of value.matchAll(CONNECTION)) if (match[2].length >= 3 && !documentation(match[2])) add("connection string", match.index);
+  for (const match of value.matchAll(ASSIGNMENT)) {
+    const key = match[2];
+    const quoted = match[4] ?? match[5] ?? match[6];
+    const bare = match[7];
+    const crossed = /\n/.test(match[3]);
+    if (crossed && bare !== void 0 && /^[A-Za-z_][\w.-]*[:=]/.test(bare)) continue;
+    const query = /[?&]/.test(value[match.index - 1] ?? "");
+    const password = /pass|pwd/i.test(key);
+    let credential = credentialValue(quoted ?? bare, quoted !== void 0, key, query);
+    if (!credential && password && quoted === void 0 && !query) {
+      const start = match.index + match[0].length - (bare ?? "").length;
+      const end = value.indexOf("\n", start);
+      credential = passphrase(value.slice(start, end === -1 ? value.length : end));
+    }
+    if (!credential) continue;
+    const written = quoted ?? bare ?? "";
+    const quote = quoted === void 0 ? void 0 : match[4] !== void 0 ? '"' : match[5] !== void 0 ? "'" : "`";
+    const valueIndex = match.index + match[0].length - written.length - (quote === void 0 ? 0 : 1);
+    add(password ? "password" : /token/i.test(key) ? "token" : "api key", match.index, { separator: match[3], quote, valueIndex, value: written });
+  }
+  return findings;
+}
+function secretKinds(text3) {
+  return [...new Set(secretFindings(text3).map((finding) => finding.kind))];
+}
+
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JN5DW4SU.js
+import { createHash as createHash2 } from "node:crypto";
+var EVENT_KINDS = ["message", "meeting", "session", "bookmark", "issue", "pr", "commit", "doc", "event", "task", "file"];
+var EXTENSION_SEGMENT_MAX = 32;
+var EXTENSION_NAME = new RegExp(`^x-[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}/[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}$`);
+var EVENT_LIMITS = {
+  source: 64,
+  account: 128,
+  externalId: 512,
+  thread: 512,
+  title: 300,
+  text: 4096,
+  url: 2048,
+  actors: 20,
+  actorRole: 32,
+  actorId: 320,
+  actorName: 200,
+  labels: 20,
+  label: 64,
+  ownerId: 320,
+  ownerLabel: 200,
+  cursor: MAX_CURSOR_LENGTH,
+  scopeKeys: 16,
+  scopeKey: 64,
+  scopeValues: 64,
+  scopeValue: 256,
+  refused: 500,
+  failed: 500,
+  detail: 200,
+  costUnits: 8,
+  /** The identities one actor may carry, and the lengths of each part of one. */
+  identities: 10,
+  identityBasis: 64,
+  /** The metadata one event may carry. */
+  replyTo: 512,
+  domains: 20,
+  domain: 253,
+  sections: 20,
+  sectionHeading: 300,
+  parts: 50,
+  partId: 512,
+  /** The facts one event may carry, and the lengths of their fields. */
+  facts: 20,
+  factKey: 200,
+  factTitle: 300,
+  factAttribute: 120
+};
+var PAGE = { default: 100, min: 1, max: 500 };
+var MAX_PAGE_BYTES = 65536;
+var TRUST = "untrusted";
+var ACTOR_KINDS = ["person", "agent", "bot", "service"];
+var IDENTITY_STRENGTHS = ["strong", "weak"];
+var AUDIENCES = ["dm", "group", "channel", "email", "public"];
+var FACT_TYPES = ["commitment", "person.attribute", "meeting.attended"];
+var REFUSAL_REASONS = ["instruction", "secret", "owner"];
+var REMOVAL_REASONS = ["deleted", "withheld", "expired"];
+var GAP_REASONS = ["expired", "window-truncated"];
+var EVENT_SCHEMA = {
+  type: "object",
+  properties: {
+    source: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.source, pattern: "^[a-z][a-z0-9-]*$" },
+    account: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.account },
+    external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
+    kind: {
+      type: "string",
+      pattern: `^(?:${EVENT_KINDS.join("|")}|x-[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}/[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}})$`
+    },
+    occurred_at: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
+    thread: { type: ["string", "null"], maxLength: EVENT_LIMITS.thread },
+    actors: {
+      type: "array",
+      maxItems: EVENT_LIMITS.actors,
+      items: {
+        type: "object",
+        properties: {
+          role: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorRole, pattern: "^[a-z][a-z0-9_-]*$" },
+          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
+          name: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorName },
+          kind: { type: "string", enum: [...ACTOR_KINDS] },
+          identities: {
+            type: "array",
+            maxItems: EVENT_LIMITS.identities,
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
+                strength: { type: "string", enum: [...IDENTITY_STRENGTHS] },
+                basis: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.identityBasis }
+              },
+              required: ["id", "strength", "basis"],
+              additionalProperties: true
+            }
+          },
+          self: { type: "boolean" }
+        },
+        required: ["role", "id"],
+        additionalProperties: true
+      }
+    },
+    title: { type: "string", maxLength: EVENT_LIMITS.title },
+    text: { type: "string", maxLength: EVENT_LIMITS.text },
+    url: { type: ["string", "null"], maxLength: EVENT_LIMITS.url, pattern: "^https:\\/\\/\\S+$" },
+    labels: { type: "array", maxItems: EVENT_LIMITS.labels, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.label, pattern: "^\\S+$" } },
+    hash: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
+    reply_to: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.replyTo },
+    audience: { type: "string", enum: [...AUDIENCES] },
+    domains: {
+      type: "array",
+      maxItems: EVENT_LIMITS.domains,
+      items: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.domain, pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$" }
+    },
+    sections: {
+      type: "array",
+      maxItems: EVENT_LIMITS.sections,
+      items: {
+        type: "object",
+        properties: {
+          heading: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.sectionHeading },
+          text: { type: "string", maxLength: EVENT_LIMITS.text }
+        },
+        required: ["heading", "text"],
+        additionalProperties: true
+      }
+    },
+    parts: {
+      type: "array",
+      maxItems: EVENT_LIMITS.parts,
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.partId },
+          text: { type: "string", maxLength: EVENT_LIMITS.text },
+          actor: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId }
+        },
+        required: ["id", "text"],
+        additionalProperties: true
+      }
+    },
+    facts: {
+      type: "array",
+      maxItems: EVENT_LIMITS.facts,
+      items: {
+        type: "object",
+        properties: { type: { type: "string", enum: [...FACT_TYPES] } },
+        required: ["type"],
+        additionalProperties: true
+      }
+    },
+    thumbnail: { type: "string", minLength: 1, maxLength: THUMBNAIL_URL_MAX, pattern: "^https:\\/\\/\\S+$" }
+  },
+  required: ["source", "account", "external_id", "kind", "occurred_at", "thread", "actors", "title", "text", "url", "labels", "hash"],
+  additionalProperties: true
+};
+var REMOVAL_SCHEMA = {
+  type: "object",
+  properties: {
+    external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
+    at: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
+    reason: { type: "string", enum: [...REMOVAL_REASONS] }
+  },
+  required: ["external_id", "at", "reason"],
+  additionalProperties: true
+};
+var pageOwnerSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
+    label: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerLabel },
+    verified: { const: false },
+    orgs: {
+      type: "array",
+      maxItems: OWNER_ORGS_LIMIT,
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
+          label: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerLabel }
+        },
+        required: ["id", "label"],
+        additionalProperties: true
+      }
+    }
+  },
+  required: ["id", "label"],
+  additionalProperties: true
+};
+var scopeValueSchema = { type: "string", minLength: 1, maxLength: EVENT_LIMITS.scopeValue };
+var PAGE_SCHEMA = {
+  type: "object",
+  properties: {
+    source: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.source, pattern: "^[a-z][a-z0-9-]*$" },
+    account: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.account },
+    owner: pageOwnerSchema,
+    events: { type: "array", items: EVENT_SCHEMA },
+    cursor: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.cursor },
+    more: { type: "boolean" },
+    trust: { const: TRUST },
+    scope: {
+      type: "object",
+      maxProperties: EVENT_LIMITS.scopeKeys,
+      propertyNames: { pattern: "^[a-z][A-Za-z0-9_-]*$", maxLength: EVENT_LIMITS.scopeKey },
+      additionalProperties: {
+        anyOf: [scopeValueSchema, { type: "array", maxItems: EVENT_LIMITS.scopeValues, uniqueItems: true, items: scopeValueSchema }]
+      }
+    },
+    refused: {
+      type: "array",
+      maxItems: EVENT_LIMITS.refused,
+      items: {
+        type: "object",
+        properties: {
+          external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
+          reason: { type: "string", enum: [...REFUSAL_REASONS] },
+          detail: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.detail }
+        },
+        required: ["external_id", "reason"],
+        additionalProperties: true
+      }
+    },
+    failed: {
+      type: "array",
+      maxItems: EVENT_LIMITS.failed,
+      items: {
+        type: "object",
+        properties: {
+          external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
+          code: { type: "string", pattern: "^[A-Z][A-Z0-9_]*$" },
+          retryAfterSec: { type: "integer", minimum: 0 }
+        },
+        required: ["external_id", "code"],
+        additionalProperties: true
+      }
+    },
+    removals: { type: "array", maxItems: EVENT_LIMITS.refused, items: REMOVAL_SCHEMA },
+    gap: {
+      type: "object",
+      properties: {
+        reason: { type: "string", enum: [...GAP_REASONS] },
+        since: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
+      },
+      required: ["reason", "since"],
+      additionalProperties: true
+    },
+    cost: {
+      type: "object",
+      properties: {
+        units: {
+          type: "array",
+          maxItems: EVENT_LIMITS.costUnits,
+          items: {
+            type: "object",
+            properties: {
+              per: { type: "string", minLength: 1, pattern: "^[a-z][a-z0-9_-]*$" },
+              count: { type: "integer", minimum: 0 }
+            },
+            required: ["per", "count"],
+            additionalProperties: true
+          }
+        },
+        usd: { type: "number", minimum: 0 }
+      },
+      required: ["units"],
+      additionalProperties: true
+    },
+    plugin: { type: "string", minLength: 1, maxLength: 214 },
+    asOf: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
+  },
+  required: ["source", "account", "owner", "events", "cursor", "more", "trust"],
+  additionalProperties: true
+};
+var EVENTS_LIST_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    source: { type: "string" },
+    cursor: { type: "string" },
+    since: { type: "string" },
+    limit: { type: "integer", minimum: PAGE.min, maximum: PAGE.max },
+    scope: { type: "object" }
+  },
+  additionalProperties: false
+};
+var ERROR_CODES = [
+  "NEEDS_SIGN_IN",
+  "SCOPE_MISSING",
+  "ACCOUNT_REQUIRED",
+  "ACCOUNT_UNKNOWN",
+  "ACCOUNT_MISMATCH",
+  "CURSOR_INVALID",
+  "CURSOR_EXPIRED",
+  "RATE_LIMITED",
+  "BUDGET_EXCEEDED",
+  "SOURCE_DISABLED",
+  "TOO_LARGE",
+  "INPUT_INVALID",
+  "SOURCE_UNKNOWN",
+  "SCHEMA_VIOLATION",
+  "PERMISSION_DENIED",
+  "PLAN_INVALID",
+  "PLAN_USED",
+  "GRANT_INVALID",
+  "HOST_UNTESTED",
+  "OPTIONS_INVALID",
+  "UNAVAILABLE"
+];
+function errorCodeOf(code) {
+  return ERROR_CODES.includes(code) ? code : void 0;
+}
+var SINCE_PATTERN = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
+var SOURCE_PATTERN = /^[a-z][a-z0-9-]*$/;
+var SCOPE_KEY_PATTERN = /^[a-z][A-Za-z0-9_-]*$/;
+var INPUT_KEYS = ["since", "cursor", "limit", "account", "source"];
+var hasControl = (text22) => [...text22].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+var plainObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function sinceTime(since) {
+  if (!SINCE_PATTERN.test(since)) return void 0;
+  const time3 = Date.parse(since.length === 10 ? `${since}T00:00:00Z` : since);
+  return Number.isFinite(time3) ? time3 : void 0;
+}
+var scopeValue = (value) => typeof value === "string" && value.length > 0 && value.length <= EVENT_LIMITS.scopeValue && !hasControl(value);
+function scopeProblems(scope2, keys) {
+  if (!plainObject2(scope2)) return [`"scope" must be an object of the source's scope keys`];
+  const problems = [];
+  const entries = Object.entries(scope2);
+  if (entries.length > EVENT_LIMITS.scopeKeys) problems.push(`"scope" has more than ${EVENT_LIMITS.scopeKeys} keys`);
+  for (const [key, value] of entries) {
+    if (!keys.includes(key)) {
+      problems.push(SCOPE_KEY_PATTERN.test(key) && key.length <= EVENT_LIMITS.scopeKey ? `"scope.${key}" is not a scope key of this source` : `"scope" has a key that is not a scope key of this source`);
+      continue;
+    }
+    const ok = scopeValue(value) || Array.isArray(value) && value.length <= EVENT_LIMITS.scopeValues && value.every(scopeValue);
+    if (!ok) problems.push(`"scope.${key}" must be a value, or a list of at most ${EVENT_LIMITS.scopeValues} values, of at most ${EVENT_LIMITS.scopeValue} characters`);
+  }
+  return problems;
+}
+function parseEventsListInput(input, options = {}) {
+  const value = input === void 0 || input === null ? {} : input;
+  if (!plainObject2(value)) return { ok: false, problems: ["the input must be an object"] };
+  const scoped = (options.scopeKeys?.length ?? 0) > 0;
+  const thumbnails = options.thumbnails === true;
+  const known = [...INPUT_KEYS, ...scoped ? ["scope"] : [], ...thumbnails ? ["thumbnails"] : []];
+  const problems = Object.keys(value).filter((key) => !known.includes(key)).map((key) => `"${key}" is not an input of events_list`);
+  const { since, cursor, limit, account, source: source2, scope: scope2 } = value;
+  let time3;
+  if (since !== void 0) {
+    time3 = typeof since === "string" ? sinceTime(since) : void 0;
+    if (time3 === void 0) problems.push(`"since" must be an ISO date, or an ISO date-time with Z or an offset`);
+  }
+  if (cursor !== void 0 && (typeof cursor !== "string" || cursor.length === 0 || cursor.length > EVENT_LIMITS.cursor)) {
+    problems.push(`"cursor" must be a cursor from a previous result`);
+  }
+  if (limit !== void 0 && (typeof limit !== "number" || !Number.isInteger(limit) || limit < PAGE.min || limit > PAGE.max)) {
+    problems.push(`"limit" must be an integer from ${PAGE.min} to ${PAGE.max}`);
+  }
+  if (account !== void 0 && (typeof account !== "string" || account.length === 0 || account.length > EVENT_LIMITS.account || hasControl(account))) {
+    problems.push(`"account" must be a non-empty account name of at most ${EVENT_LIMITS.account} characters`);
+  }
+  if (source2 !== void 0 && (typeof source2 !== "string" || source2.length > EVENT_LIMITS.source || !SOURCE_PATTERN.test(source2))) {
+    problems.push(`"source" must be a source's name, a lowercase word such as gmail`);
+  }
+  if (value["thumbnails"] !== void 0 && value["thumbnails"] !== true) problems.push(`"thumbnails" must be true, or left out`);
+  if (scoped && scope2 !== void 0) problems.push(...scopeProblems(scope2, options.scopeKeys));
+  if (problems.length > 0) return { ok: false, problems };
+  return {
+    ok: true,
+    value: {
+      ...time3 === void 0 ? {} : { since: time3 },
+      ...cursor === void 0 ? {} : { cursor },
+      limit: limit ?? PAGE.default,
+      ...account === void 0 ? {} : { account },
+      ...source2 === void 0 ? {} : { source: source2 },
+      ...scoped && scope2 !== void 0 ? { scope: canonicalScope(scope2) } : {},
+      ...thumbnails && value["thumbnails"] === true ? { thumbnails: true } : {}
+    }
+  };
+}
+function cut(text22, max) {
+  if (text22.length <= max) return text22;
+  let end = Math.max(0, max - 1);
+  const code = text22.charCodeAt(end - 1);
+  if (end > 0 && code >= 55296 && code <= 56319) end--;
+  return `${text22.slice(0, end)}\u2026`;
+}
+function stable(value) {
+  if (Array.isArray(value)) return value.map(stable);
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.keys(value).filter((key) => value[key] !== void 0);
+    return Object.fromEntries(entries.sort().map((key) => [key, stable(value[key])]));
+  }
+  return value;
+}
+var HASHED_EVENT_FIELDS = ["reply_to", "audience", "domains", "sections", "parts", "facts"];
+function actorFields(actor) {
+  const base = [actor.role, actor.id, actor.name ?? null];
+  const extra = stable({ kind: actor.kind, identities: actor.identities, self: actor.self });
+  return Object.keys(extra).length === 0 ? base : [...base, extra];
+}
+function eventHash(event) {
+  const fields = [
+    event.source,
+    event.account,
+    event.external_id,
+    event.kind,
+    event.occurred_at,
+    event.thread,
+    event.actors.map(actorFields),
+    event.title,
+    event.text,
+    event.url,
+    event.labels
+  ];
+  for (const key of HASHED_EVENT_FIELDS) {
+    const value = event[key];
+    if (value !== void 0) fields.push([key, stable(value)]);
+  }
+  return `sha256:${createHash2("sha256").update(JSON.stringify(fields)).digest("hex")}`;
+}
+var clean = (text22) => text22.replaceAll("\0", "");
+var oneLine = (text22) => clean(text22).replace(/\s+/g, " ").trim();
+function makeEvent(draft) {
+  const time3 = draft.occurred_at instanceof Date ? draft.occurred_at.getTime() : typeof draft.occurred_at === "number" ? draft.occurred_at : Date.parse(draft.occurred_at);
+  if (!Number.isFinite(time3)) throw new Error("events-list: an event's occurred_at is not a time");
+  const seen = /* @__PURE__ */ new Set();
+  const actors = [];
+  for (const actor of draft.actors ?? []) {
+    const role = oneLine(actor.role).toLowerCase();
+    const id = oneLine(actor.id);
+    const key = `${role}\0${id}`;
+    if (!role || !id || seen.has(key) || actors.length >= EVENT_LIMITS.actors) continue;
+    seen.add(key);
+    const name = actor.name ? cut(oneLine(actor.name), EVENT_LIMITS.actorName) : "";
+    actors.push({
+      role,
+      id,
+      ...name ? { name } : {},
+      ...actor.kind === void 0 ? {} : { kind: actor.kind },
+      // An empty list says nothing, and is left out so the actor hashes as if it had none.
+      ...actor.identities === void 0 || actor.identities.length === 0 ? {} : { identities: [...actor.identities] },
+      ...actor.self === void 0 ? {} : { self: actor.self }
+    });
+  }
+  const labels = [...new Set((draft.labels ?? []).map((label) => oneLine(label).replace(/\s/g, "-")).filter((label) => label.length > 0 && label.length <= EVENT_LIMITS.label))].slice(0, EVENT_LIMITS.labels);
+  const url2 = draft.url && /^https:\/\/\S+$/.test(draft.url) && draft.url.length <= EVENT_LIMITS.url ? draft.url : null;
+  const thread2 = draft.thread ? oneLine(draft.thread) || null : null;
+  const replyTo = draft.reply_to ? cut(oneLine(draft.reply_to), EVENT_LIMITS.replyTo) : void 0;
+  const domains = draft.domains === void 0 ? void 0 : [...new Set(draft.domains.map((domain2) => oneLine(domain2).toLowerCase()))].filter((domain2) => domain2.length > 0);
+  const sections = draft.sections?.map((section) => ({ heading: cut(oneLine(section.heading), EVENT_LIMITS.sectionHeading), text: cut(clean(section.text), EVENT_LIMITS.text) })).filter((section) => section.heading.length > 0);
+  const parts = draft.parts?.map((part) => {
+    const id = cut(oneLine(part.id), EVENT_LIMITS.partId);
+    const actor = part.actor === void 0 ? "" : oneLine(part.actor);
+    return { id, text: cut(clean(part.text), EVENT_LIMITS.text), ...actor ? { actor } : {} };
+  }).filter((part) => part.id.length > 0);
+  const thumbnail = typeof draft.thumbnail === "string" && draft.thumbnail.length <= THUMBNAIL_URL_MAX && /^https:\/\/\S+$/.test(draft.thumbnail) ? draft.thumbnail : void 0;
+  const event = {
+    source: draft.source,
+    account: draft.account,
+    external_id: draft.external_id,
+    kind: draft.kind,
+    occurred_at: new Date(time3).toISOString(),
+    thread: thread2,
+    actors,
+    title: cut(oneLine(draft.title ?? ""), EVENT_LIMITS.title),
+    text: cut(clean(draft.text ?? "").trim(), EVENT_LIMITS.text),
+    url: url2,
+    labels,
+    ...replyTo === void 0 ? {} : { reply_to: replyTo },
+    ...draft.audience === void 0 || draft.audience === null ? {} : { audience: draft.audience },
+    ...domains === void 0 || domains.length === 0 ? {} : { domains },
+    ...sections === void 0 || sections.length === 0 ? {} : { sections },
+    ...parts === void 0 || parts.length === 0 ? {} : { parts },
+    ...draft.facts === void 0 || draft.facts.length === 0 ? {} : { facts: [...draft.facts] },
+    ...thumbnail === void 0 ? {} : { thumbnail }
+  };
+  return { ...event, hash: eventHash(event) };
+}
+function fitPage(events2, limit, maxBytes = MAX_PAGE_BYTES) {
+  let bytes = 2048;
+  let count = 0;
+  for (const event of events2) {
+    if (count >= limit) break;
+    bytes += Buffer.byteLength(JSON.stringify(event)) + 1;
+    if (count > 0 && bytes > maxBytes) break;
+    count++;
+  }
+  return count;
+}
+function screenEvents(events2, options = {}) {
+  const detect = options.secrets ?? secretKinds;
+  const kept = [];
+  const refused = [];
+  for (const event of events2) {
+    if (options.ownedBy && !options.ownedBy(event)) {
+      refused.push({ external_id: event.external_id, reason: "owner" });
+      continue;
+    }
+    const kinds = detect([event.title, event.text].filter(Boolean).join("\n"));
+    if (kinds.length > 0) {
+      refused.push({ external_id: event.external_id, reason: "secret", detail: cut(`holds a secret (${kinds.join(", ")})`, EVENT_LIMITS.detail) });
+      continue;
+    }
+    if (options.instruction?.(event)) {
+      refused.push({ external_id: event.external_id, reason: "instruction" });
+      continue;
+    }
+    kept.push(event);
+  }
+  return { events: kept, refused };
+}
+var PROBE_SCHEMA = {
+  type: "object",
+  properties: {
+    source: { type: "string", minLength: 1 },
+    account: { type: "string", minLength: 1 },
+    owner: { type: "object", additionalProperties: true },
+    scopes: { type: "array", items: { type: "string" } },
+    cost: { type: "object", additionalProperties: true },
+    trust: { type: "string", enum: [TRUST] }
+  },
+  required: ["account", "owner", "trust"],
+  additionalProperties: false
+};
+function parseProbeInput(input) {
+  const value = input === void 0 || input === null ? {} : input;
+  if (!plainObject2(value)) return { ok: false, problems: ["the input must be an object"] };
+  const problems = Object.keys(value).filter((key) => key !== "source" && key !== "account").map((key) => `"${key}" is not an input of probe`);
+  const { source: source2, account } = value;
+  if (source2 !== void 0 && (typeof source2 !== "string" || source2.length > EVENT_LIMITS.source || !SOURCE_PATTERN.test(source2))) {
+    problems.push(`"source" must be a source's name, a lowercase word such as gmail`);
+  }
+  if (account !== void 0 && (typeof account !== "string" || account.length === 0 || account.length > EVENT_LIMITS.account || hasControl(account))) {
+    problems.push(`"account" must be a non-empty account name of at most ${EVENT_LIMITS.account} characters`);
+  }
+  if (problems.length > 0) return { ok: false, problems };
+  return { ok: true, value: { ...source2 === void 0 ? {} : { source: source2 }, ...account === void 0 ? {} : { account } } };
+}
+function probeResult(identity, extras = {}) {
+  return {
+    source: identity.source,
+    account: identity.account,
+    owner: {
+      id: identity.owner.id,
+      label: identity.owner.label,
+      ...identity.owner.verified === void 0 ? {} : { verified: identity.owner.verified },
+      ...identity.owner.orgs === void 0 ? {} : { orgs: identity.owner.orgs }
+    },
+    ...extras.scopes === void 0 ? {} : { scopes: [...new Set(extras.scopes)] },
+    ...extras.cost === void 0 ? {} : { cost: extras.cost },
+    trust: TRUST
+  };
+}
+function eventsListResult(identity, events2, cursor, more, extras = {}) {
+  return {
+    source: identity.source,
+    account: identity.account,
+    owner: identity.owner,
+    events: [...events2],
+    cursor,
+    more,
+    trust: TRUST,
+    ...extras.scope === void 0 ? {} : { scope: canonicalScope(extras.scope) },
+    ...extras.refused && extras.refused.length > 0 ? { refused: [...extras.refused] } : {},
+    ...extras.failed && extras.failed.length > 0 ? { failed: [...extras.failed] } : {},
+    ...extras.removals && extras.removals.length > 0 ? { removals: [...extras.removals] } : {},
+    ...extras.gap === void 0 ? {} : { gap: extras.gap },
+    ...extras.cost === void 0 ? {} : { cost: extras.cost },
+    ...extras.plugin === void 0 ? {} : { plugin: extras.plugin },
+    ...extras.asOf === void 0 ? {} : { asOf: extras.asOf }
+  };
+}
+
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-DRHSU3LQ.js
 function pathText(path) {
   if (path.length === 0) return "the value";
   return path.map((part, index) => typeof part === "number" ? `[${part}]` : index === 0 ? String(part) : `.${String(part)}`).join("");
@@ -17546,7 +17550,7 @@ function validator(name, schema) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-VWCUGZ54.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-KNCORY2W.js
 var text = (max) => string2().max(max);
 var httpsUrl = string2().max(2048).refine((value) => {
   try {
@@ -17704,7 +17708,7 @@ function inlineOutputSchema(schema) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-AID7VSIK.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-LRP6JOZX.js
 import { createHash as createHash3 } from "node:crypto";
 function canonicalJson(value) {
   return write(value, /* @__PURE__ */ new Set());
@@ -17779,15 +17783,36 @@ var host = strictObject({
   tested: array(string2().min(1).max(40)).min(1).describe(`The OpenCode releases CI ran. It includes ${TESTED_OPENCODE}.`)
 }).superRefine((value, context) => {
   if (!value.tested.includes(TESTED_OPENCODE)) context.addIssue({ code: "custom", path: ["tested"], message: `must include ${TESTED_OPENCODE}, the release this contract is tested on` });
+  for (const release of value.tested) {
+    if (!RELEASE.test(release) || !hostInRange(release)) {
+      context.addIssue({ code: "custom", path: ["tested"], message: `must list released OpenCode versions inside ${OPENCODE_RANGE}` });
+    }
+  }
   if (new Set(value.tested).size !== value.tested.length) context.addIssue({ code: "custom", path: ["tested"], message: "must not repeat a release" });
 }).describe("The OpenCode range, and the releases the plugin was tested on.");
 var RELEASE = /^\d+\.\d+\.\d+$/;
+var HISTORICAL_OPENCODE_RANGES = [">=2.5.1 <2.6.0", ">=2.4.1 <2.5.0"];
+function hostInDeclaredRange(range, version3) {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version3));
+  if (match === null) return false;
+  const [major, minor, patch] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (range === OPENCODE_RANGE) return hostInRange(version3);
+  if (range === ">=2.5.1 <2.6.0") return major === 2 && minor === 5 && patch >= 1;
+  if (range === ">=2.4.1 <2.5.0") return major === 2 && minor === 4 && patch >= 1;
+  return false;
+}
 var hostHistorical = strictObject({
-  opencode: literal(OPENCODE_RANGE, { error: `must be exactly "${OPENCODE_RANGE}" in version 1 of the contract` }),
-  tested: array(string2().min(1).max(40)).min(1).describe(`The OpenCode releases CI ran, each inside ${OPENCODE_RANGE}.`)
+  opencode: union([
+    literal(OPENCODE_RANGE),
+    literal(HISTORICAL_OPENCODE_RANGES[0]),
+    literal(HISTORICAL_OPENCODE_RANGES[1])
+  ], { error: `must be "${OPENCODE_RANGE}" or a prior contract range` }),
+  tested: array(string2().min(1).max(40)).min(1).describe("The OpenCode releases CI ran, each inside the declared range.")
 }).superRefine((value, context) => {
   for (const release of value.tested) {
-    if (!RELEASE.test(release) || !hostInRange(release)) context.addIssue({ code: "custom", path: ["tested"], message: `must list released OpenCode versions inside ${OPENCODE_RANGE}` });
+    if (!RELEASE.test(release) || !hostInDeclaredRange(value.opencode, release)) {
+      context.addIssue({ code: "custom", path: ["tested"], message: `must list released OpenCode versions inside ${value.opencode}` });
+    }
   }
   if (new Set(value.tested).size !== value.tested.length) context.addIssue({ code: "custom", path: ["tested"], message: "must not repeat a release" });
 }).describe("The OpenCode range, and the releases the plugin was tested on.");
@@ -17801,10 +17826,20 @@ var pluginOn = (hostSchema) => strictObject({
 }).describe("The plugin's identity, title, summary, vendor, icons and OpenCode range.");
 var plugin = pluginOn(host);
 var pluginHistorical = pluginOn(hostHistorical);
+var ATTRIBUTION_HEADER = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
+var accountsAttribution = strictObject({
+  kind: _enum(["none", "on_behalf_of"]),
+  header: string2().regex(ATTRIBUTION_HEADER, { error: "must be an HTTP header name such as X-On-Behalf-Of" }).optional()
+}).superRefine((value, context) => {
+  if (value.kind === "none" && value.header !== void 0) {
+    context.addIssue({ code: "custom", path: ["header"], message: 'cannot declare header when attribution.kind is "none"' });
+  }
+});
 var accountsInfo = strictObject({
   via: _enum(ACCOUNT_MECHANISMS),
   profile: strictObject({ $ref: literal(PROFILE_REF, { error: `must be { "$ref": "${PROFILE_REF}" }` }) }).describe("A JSON-Schema $ref to the profile schema in options.").optional(),
-  owner: string2().regex(SCHEME, { error: "must be a scheme such as mailto" })
+  owner: string2().regex(SCHEME, { error: "must be a scheme such as mailto" }),
+  attribution: accountsAttribution.optional()
 }).describe("How accounts work. Absent: the plugin signs in to nothing.");
 var EGRESS_HOST = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 var egressHost = string2().min(1).max(253, { error: "must be at most 253 characters, the longest a DNS name may be" }).regex(EGRESS_HOST, {
@@ -17980,6 +18015,11 @@ function inlineProblems(schema) {
 }
 var versionField = literal(MANIFEST_VERSION);
 var optionsField = record(string2(), unknown()).describe("JSON Schema 2020-12 of the plugin's options. It must include access.");
+var audiencesField = array(
+  string2().regex(AUDIENCE_NAME, { error: "must be a lowercase service audience such as artifacts or models" })
+).min(1).max(AUDIENCES_LIMIT, { error: `must declare at most ${AUDIENCES_LIMIT} audiences` }).superRefine((values, context) => {
+  if (new Set(values).size !== values.length) context.addIssue({ code: "custom", path: [], message: "must not repeat an audience" });
+}).describe("Service audiences this plugin requests short-lived resource tokens for via resourceToken(audience). Absent: it requests none.");
 var normalizedMCPTool = (tool) => tool.replace(/[^A-Za-z0-9_-]/g, "_").toLowerCase();
 var guestToolsField = array(string2().regex(METHOD_NAME, { error: "must be a tool name such as done" })).max(64).describe("Tools a plugin's helper adds on another machine, such as the guest's done tool. They are names for T0, not methods this plugin registers.");
 var methodsField = record(methodName, methodItem).superRefine((methods, context) => {
@@ -18033,6 +18073,7 @@ var fieldsOf = (pluginSchema) => ({
   version: { schema: versionField, required: true },
   plugin: { schema: pluginSchema, required: true },
   accounts: { schema: accountsInfo, required: false },
+  audiences: { schema: audiencesField, required: false },
   egress: { schema: egress, required: false },
   options: { schema: optionsField, required: true },
   methods: { schema: methodsField, required: true },
@@ -18049,6 +18090,7 @@ var top = looseObject({
   version: versionField,
   plugin,
   accounts: accountsInfo.optional(),
+  audiences: audiencesField.optional(),
   egress: egress.optional(),
   options: optionsField,
   methods: methodsField,
@@ -18061,7 +18103,7 @@ var top = looseObject({
   errors: errorsField.optional()
 });
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JENR6R2W.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-M3MLTHAK.js
 import { randomBytes } from "node:crypto";
 var SUBJECT_KINDS = ["tenant", "acct", "org", "host", "agent", "session", "turn", "call", "routine", "device"];
 var PSEUDONYM_KINDS = ["tenant", "acct", "org", "host", "agent", "session", "turn", "call", "routine", "device", "ip", "ref"];
@@ -18103,8 +18145,15 @@ function continueTraceparent(parent) {
   const parsed = parseTraceparent(parent);
   return formatTraceparent(parsed.traceId, nonZeroHex(8), parsed.flags);
 }
+function traceHeaders(trace) {
+  if (!isTraceparent(trace.traceparent)) return {};
+  return {
+    traceparent: trace.traceparent,
+    ...isTracestate(trace.tracestate) ? { tracestate: trace.tracestate } : {}
+  };
+}
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-YSP4ZL22.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ERTRCEQ5.js
 import { createHash as createHash4 } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -19334,10 +19383,10 @@ function createEventLog(options) {
 }
 var SUBJECT_SET = new Set(SUBJECT_KINDS);
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-F7CDJPSS.js
-import { hostname as hostname3, userInfo } from "node:os";
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-R2IIDSOU.js
+import { readFileSync as readFileSync2 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolve as resolve2 } from "node:path";
 var DEFAULT_ALIAS = "default";
 var ALIAS_PATTERN = /^[a-z][a-z0-9]{0,31}$/;
 function isAlias(value) {
@@ -19355,7 +19404,380 @@ function accountName(plugin2, alias) {
 function accountLabel(title, alias) {
   return alias === DEFAULT_ALIAS ? title : `${title} (${alias})`;
 }
+var DEFAULT_RESOURCE_TOKEN_SYMBOL = "opencode.plugin.resourceToken";
+var LEGACY_IDENTITY_ACCESSOR_SYMBOL = "metal.identity";
+var RESOURCE_TOKEN_URL_ENV = "OPENCODE_RESOURCE_TOKEN_URL";
+var RESOURCE_TOKEN_AUTH_ENV = "OPENCODE_RESOURCE_TOKEN_AUTH";
+var DEFAULT_TIMEOUT_MS = 1e4;
+var MAX_ERROR_TEXT = 200;
 var plain = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function fail(code, what, next) {
+  const cleanWhat = what.replace(/[.\s]+$/u, "");
+  return {
+    ok: false,
+    code,
+    what: cleanWhat,
+    next,
+    message: `${code}: ${cleanWhat}. Next step: ${next}`
+  };
+}
+function safeDetail(raw) {
+  const text3 = typeof raw === "string" ? raw : raw instanceof Error ? raw.message : "";
+  const line = text3.replace(/[\u0000-\u001f\u007f]+/gu, " ").replace(/\s+/gu, " ").trim();
+  if (line === "") return "";
+  const secrets = secretKinds(line);
+  if (secrets.length > 0) return `(redacted ${secrets.join(", ")})`;
+  return line.length <= MAX_ERROR_TEXT ? line : `${line.slice(0, MAX_ERROR_TEXT - 1)}\u2026`;
+}
+function nonEmptyString(value) {
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.trim();
+  return trimmed === "" ? void 0 : trimmed;
+}
+function optionValue(options, account, key) {
+  if (options === void 0) return void 0;
+  const accounts = options["accounts"];
+  if (plain(accounts) && plain(accounts[account])) {
+    const profileValue = nonEmptyString(accounts[account][key]);
+    if (profileValue !== void 0) return profileValue;
+  }
+  return nonEmptyString(options[key]);
+}
+function parseTokenPayload(payload, audience, source2, nowMs, deprecated) {
+  if (typeof payload === "string") {
+    const token = payload.trim();
+    if (token === "") return void 0;
+    return {
+      ok: true,
+      value: {
+        accessToken: token,
+        tokenType: "Bearer",
+        audience,
+        source: source2,
+        ...deprecated === true ? { deprecated: true } : {}
+      }
+    };
+  }
+  if (!plain(payload)) return void 0;
+  const rawToken = nonEmptyString(payload["accessToken"]) ?? nonEmptyString(payload["access_token"]) ?? nonEmptyString(payload["token"]);
+  if (rawToken === void 0) return void 0;
+  let expiresAt;
+  if (typeof payload["expiresAt"] === "number" && Number.isFinite(payload["expiresAt"])) {
+    expiresAt = payload["expiresAt"];
+  } else if (typeof payload["expires_at"] === "number" && Number.isFinite(payload["expires_at"])) {
+    expiresAt = payload["expires_at"];
+  } else if (typeof payload["expires_in"] === "number" && Number.isFinite(payload["expires_in"])) {
+    expiresAt = Math.floor(nowMs / 1e3) + Math.max(0, Math.floor(payload["expires_in"]));
+  }
+  return {
+    ok: true,
+    value: {
+      accessToken: rawToken,
+      tokenType: "Bearer",
+      audience,
+      source: source2,
+      ...expiresAt === void 0 ? {} : { expiresAt },
+      ...deprecated === true ? { deprecated: true } : {}
+    }
+  };
+}
+function readSymbolBridge(name) {
+  try {
+    const found = globalThis[Symbol.for(name)];
+    if (!plain(found)) return void 0;
+    if (typeof found["resourceToken"] !== "function" && typeof found["token"] !== "function") return void 0;
+    return found;
+  } catch {
+    return void 0;
+  }
+}
+async function resolveFromEndpoint(endpoint, audience, account, options) {
+  let url2;
+  try {
+    url2 = new URL(endpoint);
+  } catch {
+    return fail("UNAVAILABLE", `the host resource token endpoint is not a valid URL`, "Configure a valid http:// or https:// resource token URL.");
+  }
+  if (url2.protocol !== "http:" && url2.protocol !== "https:") {
+    return fail("UNAVAILABLE", `the host resource token endpoint uses unsupported scheme ${url2.protocol}`, "Use http:// or https:// for the resource token endpoint.");
+  }
+  const fetchImpl = options.fetch ?? globalThis.fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutController = new AbortController();
+  const timer = setTimeout(() => timeoutController.abort(new Error("timeout")), timeoutMs);
+  const signal = options.signal === void 0 ? timeoutController.signal : AbortSignal.any([options.signal, timeoutController.signal]);
+  const env = options.env ?? process.env;
+  const brokerToken = options.brokerToken ?? nonEmptyString(env[RESOURCE_TOKEN_AUTH_ENV]);
+  const headers = {
+    "content-type": "application/json",
+    accept: "application/json",
+    ...traceHeaders(options)
+  };
+  if (brokerToken !== void 0) headers["authorization"] = `Bearer ${brokerToken}`;
+  try {
+    const response = await fetchImpl(url2.toString(), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        audience,
+        account,
+        ...options.sessionID === void 0 ? {} : { sessionID: options.sessionID }
+      }),
+      signal
+    });
+    const text3 = await response.text().catch(() => "");
+    let body = void 0;
+    if (text3.trim() !== "") {
+      try {
+        body = JSON.parse(text3);
+      } catch {
+        body = text3;
+      }
+    }
+    if (response.status === 401) {
+      return fail("NEEDS_SIGN_IN", `the host could not authenticate the request for ${audience}`, "Sign in, then try again.");
+    }
+    if (response.status === 403) {
+      return fail("PERMISSION_DENIED", `the host denied a resource token for ${audience}`, "Ask the host owner or operator to allow this audience.");
+    }
+    if (response.status < 200 || response.status >= 300) {
+      const detail2 = safeDetail(plain(body) ? body["message"] ?? body["error"] : body);
+      return fail(
+        "UNAVAILABLE",
+        detail2 === "" ? `the host resource token endpoint answered ${response.status}` : `the host resource token endpoint answered ${response.status}: ${detail2}`,
+        "Check the host resource token service and try again."
+      );
+    }
+    const parsed = parseTokenPayload(body, audience, "host", Date.now());
+    if (parsed === void 0) {
+      return fail("UNAVAILABLE", `the host resource token endpoint returned no access token for ${audience}`, "Check the host resource token response format and try again.");
+    }
+    return parsed;
+  } catch (error2) {
+    if (options.signal?.aborted) {
+      return fail("UNAVAILABLE", `the resource token request for ${audience} was cancelled`, "Try again.");
+    }
+    const detail2 = safeDetail(error2);
+    return fail(
+      "UNAVAILABLE",
+      detail2 === "" ? `the host resource token endpoint could not be reached` : `the host resource token endpoint could not be reached: ${detail2}`,
+      "Check that the host resource token service is running, then try again."
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function resolveFromBridge(bridge, audience, account, options, source2, deprecated) {
+  try {
+    let raw;
+    if (typeof bridge.resourceToken === "function") {
+      raw = await bridge.resourceToken(audience, {
+        sessionID: options.sessionID,
+        account,
+        traceparent: options.traceparent,
+        tracestate: options.tracestate
+      });
+    } else if (typeof bridge.token === "function") {
+      raw = await bridge.token(audience, {
+        session: options.sessionID,
+        sessionID: options.sessionID,
+        account,
+        traceparent: options.traceparent,
+        tracestate: options.tracestate
+      });
+    }
+    const parsed = parseTokenPayload(raw, audience, source2, Date.now(), deprecated);
+    if (parsed !== void 0) return parsed;
+    return fail(
+      "NEEDS_SIGN_IN",
+      `the host could not issue a resource token for ${audience}`,
+      "Sign in, or ask the host to grant this session access."
+    );
+  } catch {
+    return fail(
+      "NEEDS_SIGN_IN",
+      `the host could not issue a resource token for ${audience}`,
+      "Sign in, or ask the host to grant this session access."
+    );
+  }
+}
+function readTokenFile(filePath) {
+  const expanded = filePath.startsWith("~/") ? resolve2(homedir(), filePath.slice(2)) : filePath;
+  try {
+    const raw = readFileSync2(expanded, "utf8").trim();
+    return raw === "" ? void 0 : raw;
+  } catch {
+    return void 0;
+  }
+}
+async function resolveFromIntegration(integration, pluginName, account, audience) {
+  const integrationID = accountName(pluginName, account);
+  let connection;
+  try {
+    connection = await integration.connection.active(integrationID);
+  } catch {
+    return void 0;
+  }
+  if (connection === void 0 || connection === null) return void 0;
+  let credential;
+  try {
+    credential = await integration.connection.resolve(connection);
+  } catch {
+    return void 0;
+  }
+  if (!plain(credential)) return void 0;
+  if (credential["type"] === "oauth") {
+    const access = nonEmptyString(credential["access"]);
+    if (access === void 0) return void 0;
+    const expires = typeof credential["expires"] === "number" && Number.isFinite(credential["expires"]) ? credential["expires"] : void 0;
+    return {
+      ok: true,
+      value: {
+        accessToken: access,
+        tokenType: "Bearer",
+        audience,
+        source: "opencode",
+        ...expires === void 0 ? {} : { expiresAt: expires }
+      }
+    };
+  }
+  if (credential["type"] === "key") {
+    const key = nonEmptyString(credential["key"]);
+    if (key === void 0) return void 0;
+    return {
+      ok: true,
+      value: {
+        accessToken: key,
+        tokenType: "Bearer",
+        audience,
+        source: "opencode"
+      }
+    };
+  }
+  return void 0;
+}
+async function resourceToken(audience, options = {}) {
+  if (typeof audience !== "string" || !AUDIENCE_NAME.test(audience)) {
+    return fail(
+      "INPUT_INVALID",
+      `audience ${JSON.stringify(audience)} is not a valid service audience`,
+      "Pass a lowercase service audience such as artifacts or models."
+    );
+  }
+  if (options.manifest !== void 0) {
+    const declared = options.manifest.audiences ?? [];
+    if (!declared.includes(audience)) {
+      return fail(
+        "PERMISSION_DENIED",
+        `${options.manifest.plugin.name} does not declare audience "${audience}" in capabilities.audiences`,
+        `Add "${audience}" to capabilities.audiences in package.json.`
+      );
+    }
+  }
+  const account = nonEmptyString(options.account) ?? DEFAULT_ALIAS;
+  const env = options.env ?? process.env;
+  const endpoint = nonEmptyString(options.endpoint) ?? optionValue(options.options, account, "resourceTokenEndpoint") ?? nonEmptyString(env[RESOURCE_TOKEN_URL_ENV]);
+  if (endpoint !== void 0) {
+    return resolveFromEndpoint(endpoint, audience, account, options);
+  }
+  const configuredNeutralSymbol = nonEmptyString(options.accessorSymbol) ?? optionValue(options.options, account, "resourceTokenAccessor");
+  if (configuredNeutralSymbol !== void 0 && configuredNeutralSymbol !== LEGACY_IDENTITY_ACCESSOR_SYMBOL) {
+    const bridge = readSymbolBridge(configuredNeutralSymbol);
+    if (bridge === void 0) {
+      return fail(
+        "NEEDS_SIGN_IN",
+        `the configured host resource token accessor is unavailable for ${audience}`,
+        "Check that the host registered its resource token bridge, or sign in again."
+      );
+    }
+    return resolveFromBridge(bridge, audience, account, options, "host");
+  }
+  const defaultNeutralBridge = readSymbolBridge(DEFAULT_RESOURCE_TOKEN_SYMBOL);
+  if (defaultNeutralBridge !== void 0) {
+    return resolveFromBridge(defaultNeutralBridge, audience, account, options, "host");
+  }
+  if (options.allowLegacyAlias !== false) {
+    const legacyName = optionValue(options.options, account, "identityAccessor") ?? LEGACY_IDENTITY_ACCESSOR_SYMBOL;
+    const legacyBridge = readSymbolBridge(legacyName);
+    if (legacyBridge !== void 0) {
+      return resolveFromBridge(legacyBridge, audience, account, options, "legacy-alias", true);
+    }
+  }
+  const pluginName = options.manifest?.plugin.name ?? nonEmptyString(options.plugin) ?? audience;
+  if (options.integration !== void 0) {
+    const fromIntegration = await resolveFromIntegration(options.integration, pluginName, account, audience);
+    if (fromIntegration !== void 0) return fromIntegration;
+  }
+  if (options.oidcToken !== void 0) {
+    try {
+      const resolved = await options.oidcToken(audience, { account, ...options.sessionID === void 0 ? {} : { sessionID: options.sessionID } });
+      const parsed = parseTokenPayload(resolved, audience, "opencode", Date.now());
+      if (parsed !== void 0) return parsed;
+    } catch (error2) {
+      const detail2 = safeDetail(error2);
+      return fail(
+        "NEEDS_SIGN_IN",
+        detail2 === "" ? `sign-in for ${audience} failed` : `sign-in for ${audience} failed: ${detail2}`,
+        "Run /connect to sign in again."
+      );
+    }
+  }
+  const staticToken = nonEmptyString(options.staticToken) ?? optionValue(options.options, account, "token") ?? (() => {
+    const file2 = optionValue(options.options, account, "tokenFile");
+    return file2 === void 0 ? void 0 : readTokenFile(file2);
+  })();
+  if (staticToken !== void 0) {
+    return {
+      ok: true,
+      value: {
+        accessToken: staticToken,
+        tokenType: "Bearer",
+        audience,
+        source: "opencode"
+      }
+    };
+  }
+  return fail(
+    "NEEDS_SIGN_IN",
+    `${audience} is not signed in for account ${account}`,
+    "Run /connect to sign in, or configure a host resource token accessor."
+  );
+}
+var ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
+function resolveCredential(profile, env = process.env) {
+  const rawProfile = profile.profile;
+  if (!plain(rawProfile)) return { ok: true, value: void 0 };
+  const entry = rawProfile["credential"];
+  if (entry === void 0) return { ok: true, value: void 0 };
+  if (!plain(entry)) {
+    return { ok: false, problems: [`options.accounts.${profile.alias}.credential: must be a credential descriptor`] };
+  }
+  if (entry["kind"] === "env") {
+    const name = entry["name"];
+    if (typeof name !== "string" || !ENV_NAME_RE.test(name)) {
+      return { ok: false, problems: [`options.accounts.${profile.alias}.credential.name: must be an environment variable name such as ASHBY_API_KEY`] };
+    }
+    const secret = nonEmptyString(env[name]);
+    if (secret === void 0) {
+      return { ok: false, problems: [`NEEDS_SIGN_IN: ${profile.alias} requires environment variable ${name}. Next step: set ${name} and retry.`] };
+    }
+    return { ok: true, value: { alias: profile.alias, secret, source: { kind: "env", name } } };
+  }
+  if (entry["kind"] === "pasted") {
+    const secret = nonEmptyString(entry["value"]) ?? nonEmptyString(rawProfile["apiKey"]);
+    if (secret === void 0) {
+      return { ok: false, problems: [`NEEDS_SIGN_IN: ${profile.alias} has no pasted credential value. Next step: supply the credential and retry.`] };
+    }
+    return { ok: true, value: { alias: profile.alias, secret, source: { kind: "pasted" } } };
+  }
+  return { ok: false, problems: [`options.accounts.${profile.alias}.credential.kind: must be "env" or "pasted"`] };
+}
+
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-RWO4SPLJ.js
+import { hostname as hostname3, userInfo } from "node:os";
+import { homedir as homedir2 } from "node:os";
+import { join } from "node:path";
+var plain2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function localIdentity(identity = {}) {
   const user = identity.user ?? safeUser();
   const host2 = identity.host ?? safeHost();
@@ -19379,11 +19801,11 @@ function safeHost() {
 }
 function profileSchema(manifest2) {
   const properties = manifest2.options["properties"];
-  if (!plain(properties)) return void 0;
+  if (!plain2(properties)) return void 0;
   const accounts = properties["accounts"];
-  if (!plain(accounts)) return void 0;
+  if (!plain2(accounts)) return void 0;
   const additional = accounts["additionalProperties"];
-  return plain(additional) || typeof additional === "boolean" ? additional : void 0;
+  return plain2(additional) || typeof additional === "boolean" ? additional : void 0;
 }
 function profileProblems(schema, profile, alias) {
   if (schema === void 0) return [`options.accounts.${alias}: the manifest declares no profile schema`];
@@ -19407,7 +19829,7 @@ function accountsOf(manifest2, options = {}) {
   if (declared === void 0) return { ok: true, value: { plugin: manifest2.plugin.name, mechanism: void 0, accounts: [] } };
   const problems = [];
   const raw = options["accounts"];
-  if (raw !== void 0 && !plain(raw)) return { ok: false, problems: ["options.accounts: must be a map of alias to profile"] };
+  if (raw !== void 0 && !plain2(raw)) return { ok: false, problems: ["options.accounts: must be a map of alias to profile"] };
   const entries = raw === void 0 ? [] : Object.entries(raw);
   if (declared.via === "local" && entries.some(([alias]) => alias !== DEFAULT_ALIAS)) {
     problems.push("options.accounts: a local plugin has one account, named default");
@@ -19423,7 +19845,7 @@ function accountsOf(manifest2, options = {}) {
         problems.push(bad);
         continue;
       }
-      if (!plain(value)) {
+      if (!plain2(value)) {
         problems.push(`options.accounts.${alias}: must be an object`);
         continue;
       }
@@ -19644,7 +20066,7 @@ var STATUS_SCHEMA = {
   additionalProperties: false
 };
 function defaultEventLogPath(name) {
-  const data = process.env["XDG_DATA_HOME"] || join(homedir(), ".local", "share");
+  const data = process.env["XDG_DATA_HOME"] || join(homedir2(), ".local", "share");
   return join(data, "opencode", "plugin-data", name, "events.jsonl");
 }
 var SAFE_TEXT_MAX = 128;
@@ -19686,8 +20108,8 @@ function createAccountTelemetry(manifest2, wiring) {
   return {
     record(statuses, trace) {
       if (log === void 0) return;
-      const traceparent = trace?.traceparent !== void 0 && isTraceparent(trace.traceparent) ? trace.traceparent : void 0;
-      const tracestate = traceparent !== void 0 && trace?.tracestate !== void 0 && isTracestate(trace.tracestate) ? trace.tracestate : void 0;
+      const traceparent = trace?.traceparent !== void 0 && isTraceparent(trace.traceparent) ? trace.traceparent : startTraceparent();
+      const tracestate = trace?.traceparent !== void 0 && isTraceparent(trace.traceparent) && trace?.tracestate !== void 0 && isTracestate(trace.tracestate) ? trace.tracestate : void 0;
       for (const status of statuses) {
         if (!isAlias(status.alias)) continue;
         const previous = seen.get(status.alias);
@@ -19719,7 +20141,7 @@ function createAccountTelemetry(manifest2, wiring) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-OGCYO2VJ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-HTDCFARX.js
 var ACCESS_LEVELS = ["all", "ask-changes", "read-only"];
 var DEFAULT_ACCESS = "all";
 function accessLevel(options = {}) {
@@ -19858,7 +20280,7 @@ async function applyAccess(context, request) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-AWHFUUPU.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-624DEA4Y.js
 var BUS_EVENTS = ["changed", "status", "account"];
 var BUS_STATES = ["ready", "needs_sign_in", "error"];
 var REASON_MAX2 = 160;
@@ -19935,7 +20357,7 @@ function checkBusData(name, event, value) {
   return checked.ok ? { ok: true, value: checked.value } : checked;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-64LK2YZF.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ITNAD5UE.js
 import { createHash as createHash5 } from "node:crypto";
 var GRANT_TYP = "plugin-contract-act+jwt";
 var GRANT_ALG = "Ed25519";
@@ -20126,7 +20548,7 @@ function canonicalScope2(scope2) {
   return out;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-WDUFBWHZ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-EZNG7S5P.js
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { TextDecoder } from "node:util";
 import { verify as verifySignature } from "node:crypto";
@@ -20140,7 +20562,7 @@ var StrictJsonError = class extends Error {
 var NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/;
 function strictJson(text3, what) {
   let index = 0;
-  const fail = (detail2) => {
+  const fail2 = (detail2) => {
     throw new StrictJsonError(`${what} ${detail2}`);
   };
   const duplicate = () => {
@@ -20154,7 +20576,7 @@ function strictJson(text3, what) {
     }
   };
   const parseString = () => {
-    if (text3[index] !== '"') fail("is not JSON");
+    if (text3[index] !== '"') fail2("is not JSON");
     const start = index;
     index++;
     while (index < text3.length) {
@@ -20164,31 +20586,31 @@ function strictJson(text3, what) {
         try {
           return JSON.parse(text3.slice(start, index));
         } catch {
-          return fail("is not JSON");
+          return fail2("is not JSON");
         }
       }
       if (code === 92) {
         index += 2;
         continue;
       }
-      if (code < 32) fail("is not JSON");
+      if (code < 32) fail2("is not JSON");
       index++;
     }
-    return fail("is not JSON");
+    return fail2("is not JSON");
   };
   const parseNumber = () => {
     const match = NUMBER.exec(text3.slice(index));
-    if (match === null) return fail("is not JSON");
+    if (match === null) return fail2("is not JSON");
     index += match[0].length;
     return Number(match[0]);
   };
   const literal2 = (word, value) => {
-    if (!text3.startsWith(word, index)) fail("is not JSON");
+    if (!text3.startsWith(word, index)) fail2("is not JSON");
     index += word.length;
     return value;
   };
   const parseArray = (depth) => {
-    if (depth > MAX_JSON_DEPTH) fail("nests too deep");
+    if (depth > MAX_JSON_DEPTH) fail2("nests too deep");
     index++;
     const out = [];
     skip();
@@ -20207,11 +20629,11 @@ function strictJson(text3, what) {
         index++;
         return out;
       }
-      fail("is not JSON");
+      fail2("is not JSON");
     }
   };
   const parseObject = (depth) => {
-    if (depth > MAX_JSON_DEPTH) fail("nests too deep");
+    if (depth > MAX_JSON_DEPTH) fail2("nests too deep");
     index++;
     const out = /* @__PURE__ */ Object.create(null);
     const keys = /* @__PURE__ */ new Set();
@@ -20226,7 +20648,7 @@ function strictJson(text3, what) {
       if (keys.has(key)) duplicate();
       keys.add(key);
       skip();
-      if (text3[index] !== ":") fail("is not JSON");
+      if (text3[index] !== ":") fail2("is not JSON");
       index++;
       out[key] = parseValue(depth + 1);
       skip();
@@ -20238,7 +20660,7 @@ function strictJson(text3, what) {
         index++;
         return out;
       }
-      fail("is not JSON");
+      fail2("is not JSON");
     }
   };
   const parseValue = (depth) => {
@@ -20251,13 +20673,13 @@ function strictJson(text3, what) {
     if (character === "f") return literal2("false", false);
     if (character === "n") return literal2("null", null);
     if (character !== void 0 && (character === "-" || character >= "0" && character <= "9")) return parseNumber();
-    return fail("is not JSON");
+    return fail2("is not JSON");
   };
   try {
     skip();
     const value = parseValue(1);
     skip();
-    if (index !== text3.length) fail("is not JSON");
+    if (index !== text3.length) fail2("is not JSON");
     return { ok: true, value };
   } catch (error2) {
     if (error2 instanceof StrictJsonError) return { ok: false, reason: error2.message };
@@ -20549,15 +20971,15 @@ async function verifyGrant(request) {
   return { ok: true, kid, claims: verified };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-FAXE7RFF.js
-var plain2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-SPVUUPG7.js
+var plain3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function shortfallOf(value) {
-  if (!plain2(value)) return void 0;
+  if (!plain3(value)) return void 0;
   const what = value["what"];
   const fix = value["fix"];
   if (typeof what !== "string" || what.trim() === "" || !SHORTFALL_FIXES.includes(fix)) return void 0;
   const signIn = value["signIn"];
-  if (signIn !== void 0 && !plain2(signIn)) return void 0;
+  if (signIn !== void 0 && !plain3(signIn)) return void 0;
   return { what: redactReason(what), fix, ...signIn === void 0 ? {} : { signIn } };
 }
 
@@ -20590,12 +21012,12 @@ function declined(what) {
 function refuse(code, what, next, details = {}) {
   throw new RegisterError(refusal(code, what, next, details));
 }
-var plain3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function refusalOf(error2) {
   if (error2 instanceof RegisterError) return error2.refusal;
-  if (!plain3(error2) && !(error2 instanceof Error)) return void 0;
+  if (!plain4(error2) && !(error2 instanceof Error)) return void 0;
   const record4 = error2;
-  const data = plain3(record4["data"]) ? record4["data"] : {};
+  const data = plain4(record4["data"]) ? record4["data"] : {};
   const message2 = typeof record4["message"] === "string" ? record4["message"] : String(error2);
   const raw = [record4["code"], data["code"], /^([A-Z][A-Z0-9_]*):/.exec(message2)?.[1]].find((code2) => typeof code2 === "string");
   if (raw === void 0) return void 0;
@@ -20693,7 +21115,7 @@ function planStore(options = {}) {
     const at = now();
     for (const [id, plan] of plans) if (plan.expires <= at) plans.delete(id);
   };
-  const same = (plan, reservation) => plan.reserved === reservation.token && !plan.used;
+  const same = (plan, reservation) => plan.reserved === reservation.token && (!plan.used || plan.completed !== void 0);
   return {
     record(answer, account, method) {
       prune();
@@ -20719,9 +21141,18 @@ function planStore(options = {}) {
       prune();
       const plan = plans.get(planId);
       if (plan === void 0) return { ok: false, code: "PLAN_INVALID", problems: [`there is no plan '${planId}'; plan again and commit with the planId it answers`] };
-      if (plan.used || plan.reserved !== void 0) return { ok: false, code: "PLAN_USED", problems: [`the plan '${planId}' is already reserved or used; plan again to make a new one`] };
+      if (plan.reserved !== void 0 || plan.used && plan.completed === void 0) {
+        return { ok: false, code: "PLAN_USED", problems: [`the plan '${planId}' is already reserved or used; plan again to make a new one`] };
+      }
       if (plan.method !== method) return { ok: false, code: "PLAN_INVALID", problems: [`the plan '${planId}' commits ${plan.method}, not ${method}`] };
-      const reservation = { planId, method, account: plan.account, answer: plan.answer, token: randomUUID4() };
+      const reservation = {
+        planId,
+        method,
+        account: plan.account,
+        answer: plan.answer,
+        token: randomUUID4(),
+        ...plan.used && plan.completed !== void 0 ? { replayedResult: structuredClone(plan.completed.result) } : {}
+      };
       plan.reserved = reservation.token;
       return { ok: true, reservation };
     },
@@ -20740,11 +21171,22 @@ function planStore(options = {}) {
         return { ok: false, code: "PLAN_INVALID", problems: [`the plan '${reservation.planId}' expired before its handler started; plan again`] };
       }
       prune();
-      if (plan.used) return { ok: false, code: "PLAN_USED", problems: [`the plan '${reservation.planId}' was already used; plan again`] };
       if (plan.reserved !== reservation.token) return { ok: false, code: "PLAN_USED", problems: [`the plan '${reservation.planId}' is no longer reserved by this call; plan again`] };
+      if (plan.used && plan.completed === void 0) return { ok: false, code: "PLAN_USED", problems: [`the plan '${reservation.planId}' was already used; plan again`] };
       plan.used = true;
       plan.reserved = void 0;
-      return { ok: true, account: plan.account, answer: plan.answer };
+      return {
+        ok: true,
+        account: plan.account,
+        answer: plan.answer,
+        ...plan.completed !== void 0 ? { replayedResult: structuredClone(plan.completed.result) } : {}
+      };
+    },
+    complete(reservation, result) {
+      const plan = plans.get(reservation.planId);
+      if (plan !== void 0 && plan.used && plan.completed === void 0) {
+        plan.completed = { result: structuredClone(result) };
+      }
     },
     get size() {
       prune();
@@ -20883,7 +21325,7 @@ function shapes(name, method, item2, handler) {
   }
 }
 var plain32 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-function prepare(manifest2, handlers, accounts, access, agents, telemetry, telemetryWiring) {
+function prepare(manifest2, handlers, accounts, access, agents, telemetry, telemetryWiring, options, integration, principal) {
   return {
     name: manifest2.plugin.name,
     manifest: manifest2,
@@ -20894,8 +21336,15 @@ function prepare(manifest2, handlers, accounts, access, agents, telemetry, telem
     access,
     agents,
     telemetry,
-    telemetryWiring
+    telemetryWiring,
+    options,
+    integration,
+    principal
   };
+}
+async function resolveHostPrincipal(environment, input) {
+  if (environment.principal === void 0) return void 0;
+  return typeof environment.principal === "function" ? await environment.principal(input) : environment.principal;
 }
 function checkedInput(entry, raw) {
   if (!plain32(raw)) refuse("INPUT_INVALID", `${entry.name} takes an object as its input`, "Pass the input its schema describes.");
@@ -20960,15 +21409,57 @@ function publicPlan(planId, answer) {
   for (const field of PLAN_FIELDS) if (Object.hasOwn(answer, field)) value[field] = answer[field];
   return value;
 }
-function failureOf(entry, error2) {
+function failureOf(entry, error2, secret) {
   const own2 = refusalOf(error2);
-  if (own2) return own2;
-  return refusal("UNAVAILABLE", `${entry.name} failed: ${reasonOf2(error2)}`, "Try again; if it keeps failing, check the plugin's status.");
+  if (own2 !== void 0) {
+    if (secret !== void 0 && secret !== "" && own2.message.includes(secret)) {
+      const safeWhat = own2.what.split(secret).join("redacted");
+      return refusal(own2.code, safeWhat, own2.next, own2.account === void 0 && own2.shortfall === void 0 ? void 0 : { account: own2.account, shortfall: own2.shortfall });
+    }
+    return own2;
+  }
+  let reason = reasonOf2(error2);
+  if (secret !== void 0 && secret !== "" && reason.includes(secret)) reason = reason.split(secret).join("redacted");
+  return refusal("UNAVAILABLE", `${entry.name} failed: ${reason}`, "Try again; if it keeps failing, check the plugin's status.");
 }
-async function execute(environment, entry, prepared, call, bus) {
+function containsSecretValue(value, secret) {
+  if (secret === "") return false;
+  try {
+    return JSON.stringify(value)?.includes(secret) ?? false;
+  } catch {
+    return false;
+  }
+}
+function credentialRefusal(problem) {
+  const stripped = problem.replace(/^NEEDS_SIGN_IN:\s*/, "");
+  const nextMatch = /\.\s*Next step:\s*(.+)$/s.exec(stripped);
+  const what = (nextMatch ? stripped.slice(0, nextMatch.index) : stripped).replace(/\.$/, "");
+  const next = nextMatch?.[1] ?? "Supply the account credential and try again.";
+  return refusal("NEEDS_SIGN_IN", what, next);
+}
+async function execute(environment, entry, prepared, call, bus, hostPrincipal) {
+  let resolvedCredential;
+  const accountProfile = environment.accounts.find((profile) => profile.alias === prepared.account);
+  if (accountProfile !== void 0) {
+    const cred = resolveCredential(accountProfile);
+    if (!cred.ok) {
+      throw new RegisterError(credentialRefusal(cred.problems[0] ?? `${prepared.account} credential is missing`));
+    }
+    resolvedCredential = cred.value;
+  }
+  if (environment.manifest.accounts?.attribution?.kind === "on_behalf_of" && entry.item.class !== "read" && (hostPrincipal?.onBehalfOf === void 0 || hostPrincipal.onBehalfOf === null || hostPrincipal.onBehalfOf.id.trim() === "")) {
+    throw new RegisterError(
+      refusal("NEEDS_SIGN_IN", `${environment.name}.${entry.name} requires a host-asserted on_behalf_of principal`, "Sign in through the host so the call carries an attributed principal.")
+    );
+  }
+  let replayedResult = void 0;
   if (prepared.reservation !== void 0) {
     const taken = environment.plans.consume(prepared.reservation);
     if (!taken.ok) throw new RegisterError(refusal(taken.code, taken.problems.join("; "), "Plan again, then commit with the new planId it answers."));
+    replayedResult = taken.replayedResult;
+  }
+  if (replayedResult !== void 0) {
+    return { value: structuredClone(replayedResult), replayed: true };
   }
   try {
     const value = checkedOutput(
@@ -20977,6 +21468,8 @@ async function execute(environment, entry, prepared, call, bus) {
         ...call,
         account: prepared.account,
         ...prepared.plan === void 0 ? {} : { plan: prepared.plan },
+        ...hostPrincipal === void 0 ? {} : { principal: hostPrincipal },
+        ...resolvedCredential === void 0 ? {} : { credential: resolvedCredential },
         bus: bus(),
         unguardedAgents: async () => {
           try {
@@ -20984,21 +21477,37 @@ async function execute(environment, entry, prepared, call, bus) {
           } catch (error2) {
             return { ok: false, error: reasonOf2(error2) };
           }
-        }
+        },
+        resourceToken: (audience, tokenOptions) => resourceToken(audience, {
+          manifest: environment.manifest,
+          options: environment.options,
+          integration: environment.integration,
+          sessionID: tokenOptions?.sessionID ?? call.sessionID,
+          account: tokenOptions?.account ?? prepared.account,
+          traceparent: tokenOptions?.traceparent ?? call.traceparent,
+          ...tokenOptions?.tracestate !== void 0 ? { tracestate: tokenOptions.tracestate } : call.tracestate === void 0 ? {} : { tracestate: call.tracestate },
+          ...tokenOptions?.signal === void 0 ? {} : { signal: tokenOptions.signal }
+        })
       })
     );
+    if (resolvedCredential !== void 0 && containsSecretValue(value, resolvedCredential.secret)) {
+      throw new RegisterError(refusal("SCHEMA_VIOLATION", `${environment.name}.${entry.name} returned an answer containing an account credential`, "Report it to the plugin's maintainers."));
+    }
     if (entry.item.plans === true) {
       const answer = value;
       const recorded = environment.plans.record(answer, prepared.account, entry.commit ?? entry.name);
       if (!recorded.ok) {
         throw new RegisterError(refusal(recorded.code, recorded.problems.join("; "), "Answer a plan a copy can carry, at most 64 KB of JSON; preview everything the commit writes."));
       }
-      return publicPlan(recorded.planId, answer);
+      return { value: publicPlan(recorded.planId, answer), replayed: false };
     }
-    return value;
+    if (prepared.reservation !== void 0) {
+      environment.plans.complete(prepared.reservation, value);
+    }
+    return { value, replayed: false };
   } catch (error2) {
-    if (error2 instanceof RegisterError) throw error2;
-    throw new RegisterError(failureOf(entry, error2));
+    if (error2 instanceof RegisterError && resolvedCredential === void 0) throw error2;
+    throw new RegisterError(failureOf(entry, error2, resolvedCredential?.secret));
   }
 }
 function toolCall(context, door, trace) {
@@ -21014,7 +21523,7 @@ function toolCall(context, door, trace) {
     ...trace.tracestate === void 0 ? {} : { tracestate: trace.tracestate }
   };
 }
-var plain4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain42 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var SAFE_TEXT_MAX2 = 128;
 var REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 var CURRENCY_RE = /^[a-z]{3}$/;
@@ -21046,7 +21555,7 @@ function readHeader(container, name) {
     const val = container.get(name);
     return nonEmpty2(val);
   }
-  if (plain4(container)) {
+  if (plain42(container)) {
     for (const [key, val] of Object.entries(container)) {
       if (key.toLowerCase() === name.toLowerCase()) return nonEmpty2(val);
     }
@@ -21055,13 +21564,13 @@ function readHeader(container, name) {
 }
 function extractTraceFields(carriers) {
   for (const carrier of carriers) {
-    if (!plain4(carrier)) continue;
+    if (!plain42(carrier)) continue;
     const pairs = [
       [carrier["traceparent"], carrier["tracestate"]],
       [readHeader(carrier["headers"], "traceparent"), readHeader(carrier["headers"], "tracestate")]
     ];
-    if (plain4(carrier["_meta"])) pairs.push([carrier["_meta"]["traceparent"], carrier["_meta"]["tracestate"]]);
-    if (plain4(carrier["metadata"])) pairs.push([carrier["metadata"]["traceparent"], carrier["metadata"]["tracestate"]]);
+    if (plain42(carrier["_meta"])) pairs.push([carrier["_meta"]["traceparent"], carrier["_meta"]["tracestate"]]);
+    if (plain42(carrier["metadata"])) pairs.push([carrier["metadata"]["traceparent"], carrier["metadata"]["tracestate"]]);
     for (const [tpRaw, tsRaw] of pairs) {
       const rawTraceparent = nonEmpty2(tpRaw);
       if (rawTraceparent === void 0 || !isTraceparent(rawTraceparent)) continue;
@@ -21074,21 +21583,9 @@ function extractTraceFields(carriers) {
   }
   return { traceparent: startTraceparent() };
 }
-function extractHostField(carriers, key) {
-  for (const carrier of carriers) {
-    if (!plain4(carrier)) continue;
-    const direct = nonEmpty2(carrier[key]);
-    if (direct !== void 0) return direct;
-    if (plain4(carrier["_meta"])) {
-      const nested = nonEmpty2(carrier["_meta"][key]);
-      if (nested !== void 0) return nested;
-    }
-  }
-  return void 0;
-}
 function requestIdFrom(carriers, fallbackId) {
   for (const carrier of carriers) {
-    if (!plain4(carrier)) continue;
+    if (!plain42(carrier)) continue;
     const candidate = nonEmpty2(carrier["requestId"]) ?? nonEmpty2(carrier["request_id"]) ?? readHeader(carrier["headers"], "x-request-id");
     if (candidate !== void 0 && REQUEST_ID_RE.test(candidate) && secretKinds(candidate).length === 0) return candidate;
   }
@@ -21098,13 +21595,8 @@ function requestIdFrom(carriers, fallbackId) {
   }
   return `req_${randomUUID22().replaceAll("-", "")}`;
 }
-function resolveCallTrace(defaults, wiring, carriers, fallbackCallId) {
+function resolveCallTrace(defaults, _wiring, carriers, fallbackCallId) {
   const { traceparent, tracestate } = extractTraceFields(carriers);
-  const payer = extractHostField(carriers, "payer") ?? nonEmpty2(wiring?.payer);
-  const org = extractHostField(carriers, "org") ?? nonEmpty2(wiring?.org);
-  const plan = extractHostField(carriers, "plan") ?? nonEmpty2(wiring?.plan);
-  const app = extractHostField(carriers, "app") ?? nonEmpty2(wiring?.app);
-  const host2 = extractHostField(carriers, "host") ?? nonEmpty2(wiring?.host);
   const requestId = requestIdFrom(carriers, fallbackCallId);
   return {
     sessionID: defaults.sessionID,
@@ -21114,23 +21606,37 @@ function resolveCallTrace(defaults, wiring, carriers, fallbackCallId) {
     allowedBy: "none",
     traceparent: traceparent ?? startTraceparent(),
     ...tracestate === void 0 ? {} : { tracestate },
-    ...payer === void 0 ? {} : { payer },
-    ...org === void 0 ? {} : { org },
-    ...plan === void 0 ? {} : { plan },
-    ...app === void 0 ? {} : { app },
-    ...host2 === void 0 ? {} : { host: host2 },
     requestId
   };
 }
+function applyHostPrincipal(trace, principal) {
+  if (principal === void 0) return;
+  if (nonEmpty2(principal.actor?.id) !== void 0) {
+    trace.actor = { kind: principal.actor.kind, id: safeText2(principal.actor.id, "unknown") };
+  }
+  if (principal.onBehalfOf !== void 0) {
+    trace.onBehalfOf = principal.onBehalfOf !== null && nonEmpty2(principal.onBehalfOf.id) !== void 0 ? { kind: "person", id: principal.onBehalfOf.id.trim() } : null;
+  }
+  const payer = principal.onBehalfOf !== null && principal.onBehalfOf !== void 0 && nonEmpty2(principal.onBehalfOf.id) !== void 0 ? principal.onBehalfOf.id.trim() : principal.actor?.kind === "person" && nonEmpty2(principal.actor.id) !== void 0 ? principal.actor.id.trim() : void 0;
+  if (payer !== void 0) trace.payer = payer;
+  const org = nonEmpty2(principal.org);
+  if (org !== void 0) trace.org = org;
+  const plan = nonEmpty2(principal.plan);
+  if (plan !== void 0) trace.plan = plan;
+  const app = nonEmpty2(principal.app);
+  if (app !== void 0) trace.app = app;
+  const host2 = nonEmpty2(principal.host);
+  if (host2 !== void 0) trace.host = host2;
+}
 function countOf(value) {
-  return plain4(value) && Array.isArray(value["events"]) ? value["events"].length : 0;
+  return plain42(value) && Array.isArray(value["events"]) ? value["events"].length : 0;
 }
 function successType(entry) {
   if (entry.item.plans === true) return "plugin.plan";
   return entry.item.class === "read" ? "plugin.read" : "plugin.commit";
 }
 function extractCostLines(value, pluginName, vendorId, defaultPriceVersion, trace) {
-  if (!plain4(value) || !plain4(value["cost"])) return [];
+  if (!plain42(value) || !plain42(value["cost"])) return [];
   const rawCost = value["cost"];
   const baseContext = {
     payer: nonEmpty2(trace.payer) ?? null,
@@ -21148,17 +21654,17 @@ function extractCostLines(value, pluginName, vendorId, defaultPriceVersion, trac
   if (Array.isArray(rawCost["lines"]) && rawCost["lines"].length > 0) {
     const out = [];
     for (const item2 of rawCost["lines"]) {
-      if (!plain4(item2)) continue;
+      if (!plain42(item2)) continue;
       const amount = nonNegFinite(item2["cost"]) ?? nonNegFinite(item2["usd"]);
       const quantity2 = finiteNumber(item2["quantity"]);
       const meter2 = nonEmpty2(item2["meter"]);
       if (amount === void 0 || quantity2 === void 0 || meter2 === void 0) continue;
       const unitPrice2 = item2["unit_price"] === null ? null : finiteNumber(item2["unit_price"]) ?? (quantity2 > 0 ? amount / quantity2 : null);
       out.push({
-        payer: nonEmpty2(item2["payer"]) ?? baseContext.payer,
-        org: nonEmpty2(item2["org"]) ?? baseContext.org,
-        plan: nonEmpty2(item2["plan"]) ?? baseContext.plan,
-        app: nonEmpty2(item2["app"]) ?? baseContext.app,
+        payer: baseContext.payer,
+        org: baseContext.org,
+        plan: baseContext.plan,
+        app: baseContext.app,
         service: nonEmpty2(item2["service"]) ?? pluginName,
         meter: meter2,
         quantity: quantity2,
@@ -21170,14 +21676,14 @@ function extractCostLines(value, pluginName, vendorId, defaultPriceVersion, trac
         model: nonEmpty2(item2["model"]) ?? nonEmpty2(rawCost["model"]) ?? null,
         price_version: nonEmpty2(item2["price_version"]) ?? defaultVersion,
         request_id: nonEmpty2(item2["request_id"]) ?? baseContext.request_id,
-        host: nonEmpty2(item2["host"]) ?? baseContext.host,
+        host: baseContext.host,
         agent: nonEmpty2(item2["agent"]) ?? baseContext.agent,
         session: nonEmpty2(item2["session"]) ?? baseContext.session
       });
     }
     return out;
   }
-  const units = Array.isArray(rawCost["units"]) ? rawCost["units"].filter(plain4) : [];
+  const units = Array.isArray(rawCost["units"]) ? rawCost["units"].filter(plain42) : [];
   if (units.length > 0 && units.every((unit) => nonNegFinite(unit["usd"]) !== void 0 || nonNegFinite(unit["cost"]) !== void 0)) {
     return units.map((unit) => {
       const amount = nonNegFinite(unit["cost"]) ?? nonNegFinite(unit["usd"]);
@@ -21301,7 +21807,7 @@ function createRegisterTelemetry(manifest2, wiring) {
       } catch {
         eventWriteOk = false;
       }
-      if (!isRefusal && call.entry.item.plans !== true) {
+      if (!isRefusal && call.replayed !== true && call.entry.item.plans !== true) {
         for (const line of extractCostLines(call.value, name, manifest2.plugin.vendor.id, defaultPriceVersion, call.trace)) {
           try {
             const costEvent = createEvent({
@@ -21331,8 +21837,8 @@ function createRegisterTelemetry(manifest2, wiring) {
           record: {
             chain: `plugin:${name}`,
             at: now,
-            actor: { kind: "agent", id: safeText2(call.trace.agent, "unknown") },
-            on_behalf_of: nonEmpty2(call.trace.payer) !== void 0 ? { kind: "person", id: call.trace.payer.trim() } : null,
+            actor: call.trace.actor ?? { kind: "agent", id: safeText2(call.trace.agent, "unknown") },
+            on_behalf_of: call.trace.onBehalfOf ?? null,
             action: `plugin.${name}.${call.entry.name}`,
             resource: { type: "plugin_method", id: `${name}.${call.entry.name}:${safeText2(call.trace.account, "default")}` },
             outcome: auditOutcome,
@@ -21449,7 +21955,7 @@ async function verify(environment, wiring, request, entry, account) {
   });
   return checked.ok ? { ok: true, account: checked.claims.account } : { ok: false, refusal: refusal("GRANT_INVALID", checked.reason, "Ask the host to issue a fresh grant for this action and input."), code: checked.code };
 }
-async function invoke(context, environment, level, entry, wiring, raw, rpc, freshAsks, bus) {
+async function invoke(context, environment, level, entry, wiring, raw, rpc, freshAsks, grantedCalls, bus) {
   let prepared;
   const callUUID = randomUUID3();
   const callID = `rpc:${callUUID}`;
@@ -21474,12 +21980,16 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
     const resolved = await rulesOf(context, sessionID);
     trace.agent = resolved.agent;
     trace.consumer = typeof raw["consumer"] === "string" && raw["consumer"] !== "" ? raw["consumer"] : resolved.agent;
+    const messageID = "msg_rpc";
+    const hostPrincipal = await resolveHostPrincipal(environment, { sessionID, agent: resolved.agent, messageID });
+    applyHostPrincipal(trace, hostPrincipal);
     const nonRead = entry.item.class !== "read";
     if (entry.item.effect === "deny") {
       throw new RegisterError(declined(`${environment.name}.${entry.name} is off under the plugin's access setting`));
     }
     let gated = false;
     let fresh = false;
+    let granted = false;
     let readAllowedBy = "rule";
     if (nonRead) {
       if (level === "read-only") {
@@ -21498,7 +22008,7 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
           throw new RegisterError(declined(`${environment.name}.${entry.name} is denied for this session's agent`));
         }
         trace.allowedBy = "grant";
-        gated = true;
+        granted = true;
       } else {
         prepared = prepareCall(entry, input, environment.accounts, environment.plans);
         trace.account = prepared.account;
@@ -21519,19 +22029,20 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
     if (!gated) {
       const source2 = { type: "tool", messageID: "msg_rpc", id: callID };
       if (fresh) freshAsks.add(callID);
+      if (granted) grantedCalls.add(callID);
       try {
         await gate(context, environment.name, entry, { sessionID, agent: resolved.agent, messageID: "msg_rpc", id: callID, signal: rpc.signal }, prepared.account, { save: false, source: source2 });
-        trace.allowedBy = nonRead ? "ask" : readAllowedBy;
+        if (!granted) trace.allowedBy = nonRead ? "ask" : readAllowedBy;
       } catch (error2) {
         throw new RegisterError(permissionRefusal(error2, `${environment.name}.${entry.name}`));
       } finally {
         if (fresh) freshAsks.delete(callID);
+        if (granted) grantedCalls.delete(callID);
       }
     }
     environment.telemetry.requireWritable(entry);
-    const messageID = "msg_rpc";
     const id = `rpc:${randomUUID3()}`;
-    const value = await execute(
+    const { value, replayed } = await execute(
       environment,
       entry,
       prepared,
@@ -21547,11 +22058,12 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
         traceparent: trace.traceparent,
         ...trace.tracestate === void 0 ? {} : { tracestate: trace.tracestate }
       },
-      bus
+      bus,
+      hostPrincipal
     );
     const answer = value === void 0 ? null : JSON.parse(JSON.stringify(value));
     recorded = true;
-    environment.telemetry.record({ entry, door: "rpc", trace, outcome: "ok", durationMs: performance.now() - started, value: answer });
+    environment.telemetry.record({ entry, door: "rpc", trace, outcome: "ok", durationMs: performance.now() - started, value: answer, replayed });
     return answer;
   } catch (error2) {
     if (prepared?.reservation !== void 0) environment.plans.release(prepared.reservation);
@@ -21574,15 +22086,18 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
 async function installRpc(context, environment, level, wiring, bus) {
   const methods = {};
   const handlers = {};
+  const freshAsks = /* @__PURE__ */ new Set();
+  const grantedCalls = /* @__PURE__ */ new Set();
   for (const entry of environment.entries) {
     methods[entry.name] = { input: strictEnvelope(entry.input), output: trustedSchema(entry.output), errors: { failed: FAILED } };
-    handlers[entry.name] = (raw, call) => invoke(context, environment, level, entry, wiring, raw, call, freshAsks, bus);
+    handlers[entry.name] = (raw, call) => invoke(context, environment, level, entry, wiring, raw, call, freshAsks, grantedCalls, bus);
   }
   const events2 = Object.fromEntries(Object.entries(busEvents(environment.name)).filter(([event]) => Object.hasOwn(environment.manifest.events, event)));
   const definition = { id: environment.name, methods, events: events2 };
-  const freshAsks = /* @__PURE__ */ new Set();
   const hook = await context.permission.hook("evaluate", (event) => {
-    if (event.source !== void 0 && freshAsks.has(event.source.id) && event.effect !== "deny") event.effect = "ask";
+    if (event.source === void 0) return;
+    if (freshAsks.has(event.source.id) && event.effect !== "deny") event.effect = "ask";
+    else if (grantedCalls.has(event.source.id) && event.effect !== "deny") event.effect = "allow";
   });
   let registration;
   try {
@@ -21647,6 +22162,12 @@ function toolRegistrations(environment, context, bus) {
       let effect = "allow";
       let recorded = false;
       try {
+        const hostPrincipal = await resolveHostPrincipal(environment, {
+          sessionID: callContext.sessionID,
+          agent: callContext.agent,
+          messageID: callContext.messageID
+        });
+        applyHostPrincipal(trace, hostPrincipal);
         prepared = prepareCall(entry, raw, environment.accounts, environment.plans);
         trace.account = prepared.account;
         try {
@@ -21660,9 +22181,9 @@ function toolRegistrations(environment, context, bus) {
         });
         trace.allowedBy = effect === "ask" ? "ask" : "rule";
         environment.telemetry.requireWritable(entry);
-        const value = await execute(environment, entry, prepared, toolCall(callContext, door, trace), bus);
+        const { value, replayed } = await execute(environment, entry, prepared, toolCall(callContext, door, trace), bus, hostPrincipal);
         recorded = true;
-        environment.telemetry.record({ entry, door, trace, outcome: "ok", durationMs: performance.now() - started, value });
+        environment.telemetry.record({ entry, door, trace, outcome: "ok", durationMs: performance.now() - started, value, replayed });
         const text3 = textAnswerOf(value);
         return text3 === void 0 ? { output: value, content: textOf(value) } : { output: value, content: text3.content, ...text3.metadata === void 0 ? {} : { metadata: text3.metadata } };
       } catch (error2) {
@@ -21724,9 +22245,32 @@ async function withCleanup(cleanup, action2) {
     throw error2;
   }
 }
+var SPOOFED_WIRING_KEYS = ["payer", "actor", "on_behalf_of", "onBehalfOf", "principal"];
+var SPOOFED_TELEMETRY_KEYS = ["payer", "actor", "on_behalf_of", "onBehalfOf", "principal", "org", "plan", "app", "host"];
+function assertNoSpoofedPrincipal(name, wiring) {
+  const rawWiring = wiring;
+  for (const key of SPOOFED_WIRING_KEYS) {
+    if (Object.hasOwn(rawWiring, key) && rawWiring[key] !== void 0) {
+      throw new Error(
+        `OPTIONS_INVALID: ${name} cannot assert ${key} in register wiring; only the host asserts the principal. Next step: remove ${key} from register wiring.`
+      );
+    }
+  }
+  const rawTelemetry = wiring.telemetry;
+  if (rawTelemetry !== void 0 && typeof rawTelemetry === "object" && rawTelemetry !== null) {
+    for (const key of SPOOFED_TELEMETRY_KEYS) {
+      if (Object.hasOwn(rawTelemetry, key) && rawTelemetry[key] !== void 0) {
+        throw new Error(
+          `OPTIONS_INVALID: ${name} cannot assert telemetry.${key}; only the host asserts the principal. Next step: remove telemetry.${key} from register wiring.`
+        );
+      }
+    }
+  }
+}
 async function register(context, manifest2, handlers, wiring = {}) {
   const name = manifest2.plugin.name;
   assertPluginName(name);
+  assertNoSpoofedPrincipal(name, wiring);
   const options = context.options ?? {};
   const accounts = accountsFor(manifest2, options);
   const access = await applyAccess(context, { manifest: manifest2, options });
@@ -21736,7 +22280,7 @@ async function register(context, manifest2, handlers, wiring = {}) {
   }
   return withCleanup([() => access.dispose()], async () => {
     const telemetry = createRegisterTelemetry(manifest2, wiring.telemetry);
-    const environment = prepare(manifest2, handlers, accounts, access, async () => (await context.agent.list()).data, telemetry, wiring.telemetry);
+    const environment = prepare(manifest2, handlers, accounts, access, async () => (await context.agent.list()).data, telemetry, wiring.telemetry, options, context.integration, context.principal);
     let bus;
     const writer = () => bus;
     const rpc = await installRpc(context, environment, access.level, wiring.grant, writer);
@@ -21758,7 +22302,7 @@ async function register(context, manifest2, handlers, wiring = {}) {
 function assertHost(context, manifest2) {
   if (hostInRange(context.app.version) || context.options?.["allowUntestedHost"] === true) return;
   throw new Error(
-    `HOST_UNTESTED: ${manifest2.plugin.name} supports ${manifest2.plugin.host.opencode}, and OpenCode ${context.app.version} is outside it. Next step: install OpenCode 2.4.5, or set allowUntestedHost.`
+    `HOST_UNTESTED: ${manifest2.plugin.name} supports ${manifest2.plugin.host.opencode}, and OpenCode ${context.app.version} is outside it. Next step: install OpenCode 2.5.1, or set allowUntestedHost.`
   );
 }
 
@@ -21834,8 +22378,8 @@ async function registerNotionAccounts(ctx, manifest2, options) {
 }
 
 // src/manifest.ts
-import { readFileSync as readFileSync2 } from "node:fs";
-var pkg = JSON.parse(readFileSync2(new URL("../package.json", import.meta.url), "utf8"));
+import { readFileSync as readFileSync3 } from "node:fs";
+var pkg = JSON.parse(readFileSync3(new URL("../package.json", import.meta.url), "utf8"));
 var PACKAGE = "@we-the-rebel-alliance/notion-plugin";
 var manifest = pkg.capabilities;
 var version2 = pkg.version;
@@ -22140,7 +22684,7 @@ async function signalsOf(deps) {
 function createStatus(deps) {
   const profiles = deps.aliases.map((alias) => ({ alias }));
   const telemetry = createAccountTelemetry(deps.manifest, { version: deps.version });
-  const read = async (unguardedAgents2) => {
+  const read = async (unguardedAgents2, trace) => {
     const problems = [...deps.problems];
     let accounts;
     try {
@@ -22150,7 +22694,7 @@ function createStatus(deps) {
       problems.push(problemLine(`UNAVAILABLE: the account states could not be read (${reason}). Next step: restart OpenCode and run /notion status again.`));
       accounts = accountStatuses(profiles, {});
     }
-    telemetry.record(accounts);
+    telemetry.record(accounts, trace);
     return statusAnswer({
       manifest: deps.manifest,
       version: deps.version,
@@ -22166,7 +22710,10 @@ function createStatus(deps) {
       input: EMPTY,
       output: STATUS_SCHEMA,
       async run(_input, call) {
-        return read(await call.unguardedAgents());
+        return read(await call.unguardedAgents(), {
+          traceparent: call.traceparent,
+          ...call.tracestate === void 0 ? {} : { tracestate: call.tracestate }
+        });
       }
     },
     read
@@ -22388,7 +22935,7 @@ function createProvider(options) {
 
 // src/skills.ts
 var import_yaml = __toESM(require_dist(), 1);
-import { readdirSync, readFileSync as readFileSync3 } from "node:fs";
+import { readdirSync, readFileSync as readFileSync4 } from "node:fs";
 import { join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Skill } from "@opencode/plugin";
@@ -22429,7 +22976,7 @@ function readSkills(directory = SKILLS) {
     const file2 = `skills/${name}/SKILL.md`;
     let text3;
     try {
-      text3 = readFileSync3(join2(directory, name, "SKILL.md"), "utf8");
+      text3 = readFileSync4(join2(directory, name, "SKILL.md"), "utf8");
     } catch {
       throw invalid(file2, "is missing");
     }
@@ -22511,12 +23058,12 @@ function watchAccountStatus(ctx, aliases, emit2, forget = () => {
     await watching;
   };
 }
-var delay = (ms, signal) => new Promise((resolve2) => {
-  if (signal.aborted) return resolve2();
+var delay = (ms, signal) => new Promise((resolve3) => {
+  if (signal.aborted) return resolve3();
   const done = () => {
     clearTimeout(timer);
     signal.removeEventListener("abort", done);
-    resolve2();
+    resolve3();
   };
   const timer = setTimeout(done, ms);
   signal.addEventListener("abort", done, { once: true });

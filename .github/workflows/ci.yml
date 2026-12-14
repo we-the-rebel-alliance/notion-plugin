@@ -1,12 +1,12 @@
 name: ci
 
 # The required check is the `ci` job below, and it fails closed. The `plugin` job calls the organisation's reusable
-# plugin CI, pinned to the commit we reviewed: it runs lint, typecheck, the committed bundle, the tests, plugin-kit's
+# plugin CI at `master`, on OpenCode 2.5.1: it runs lint, typecheck, the committed bundle, the tests, plugin-kit's
 # conformance and docs checks, the docs build, actionlint and the OpenCode install. The reusable does not run the pack
 # suite, so `pack` runs it as its own job. `docs` builds the site here as well, and `brand` runs the contract's
-# forbidden-name check, so the organisation's repository check sees both beside `ci`. The caller is not named `ci`
-# because a called workflow reports its checks as `<caller> / <callee>`; the top-level `ci` keeps the name the ruleset
-# requires.
+# forbidden-name check, so the organisation's repository check sees both beside `ci`. `repo-check` calls the
+# organisation's repository standards check at `master`. The caller is not named `ci` because a called workflow reports
+# its checks as `<caller> / <callee>`; the top-level `ci` keeps the name the ruleset requires.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check
 #
@@ -27,10 +27,11 @@ concurrency:
 
 jobs:
   plugin:
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master
     with:
       runner: boxd-public
       install: true
+      opencode-version: "2.5.1"
 
   docs:
     name: docs
@@ -84,12 +85,22 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:pack
 
+  # The organisation's repository standards check (decision 0058): the README's sections and managed header, the
+  # AGENTS.md baseline and its budget, CODEOWNERS, the docs' OpenMono pins, the workflows' pins and runner labels, and
+  # the house style.
+  repo-check:
+    name: repo-check
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check.yml@master
+    with:
+      runner: boxd-public
+      kind: plugin
+
   ci:
     name: ci
     # Fail closed: a skipped job is not a pass for a required check, so the aggregate always runs and compares each
     # result.
     if: always()
-    needs: [plugin, docs, brand, pack]
+    needs: [plugin, docs, brand, pack, repo-check]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:
@@ -99,10 +110,11 @@ jobs:
           DOCS_RESULT: ${{ needs.docs.result }}
           BRAND_RESULT: ${{ needs.brand.result }}
           PACK_RESULT: ${{ needs.pack.result }}
+          REPO_CHECK_RESULT: ${{ needs.repo-check.result }}
         run: |
           set -euo pipefail
-          echo "plugin is $PLUGIN_RESULT, docs is $DOCS_RESULT, brand is $BRAND_RESULT and pack is $PACK_RESULT"
-          if [ "$PLUGIN_RESULT" != "success" ] || [ "$DOCS_RESULT" != "success" ] || [ "$BRAND_RESULT" != "success" ] || [ "$PACK_RESULT" != "success" ]; then
-            echo "plugin, docs, brand and pack must all succeed"
+          echo "plugin is $PLUGIN_RESULT, docs is $DOCS_RESULT, brand is $BRAND_RESULT, pack is $PACK_RESULT and repo-check is $REPO_CHECK_RESULT"
+          if [ "$PLUGIN_RESULT" != "success" ] || [ "$DOCS_RESULT" != "success" ] || [ "$BRAND_RESULT" != "success" ] || [ "$PACK_RESULT" != "success" ] || [ "$REPO_CHECK_RESULT" != "success" ]; then
+            echo "plugin, docs, brand, pack and repo-check must all succeed"
             exit 1
           fi
