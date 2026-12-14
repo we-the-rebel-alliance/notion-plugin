@@ -47,6 +47,11 @@ function prose(text: string): string {
     .replace(/`[^`\n]*`/g, "")
 }
 
+/** The prose without link targets, so an anchor such as `#30-second-start` is not read as an issue number. */
+function narrative(text: string): string {
+  return prose(text).replace(/\]\([^)\s]*\)/g, "]")
+}
+
 const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"]
 const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"]
 
@@ -117,9 +122,11 @@ function job(workflow: Workflow, name: string): Job {
   return found
 }
 
-/** The reviewed commit of the organisation's reusable workflows. */
-const REUSABLE = (file: string) =>
-  `we-the-rebel-alliance/.github/.github/workflows/${file}@9845d9676dc7424f09171cec82ebefa97e77b88a`
+/** A CI-class reusable workflow, called at `master` so a standards fix inherits (decision 0058). */
+const REUSABLE = (file: string) => `we-the-rebel-alliance/.github/.github/workflows/${file}@master`
+
+/** The reviewed commit of the organisation's release workflow, which is always pinned by full SHA. */
+const RELEASE = "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@df619fa03ec7fcd69cf0c415170edc204c6418b9"
 
 describe("repository style", () => {
   test("the README has the standard's sections, in order, under a title that is not a package name", () => {
@@ -179,8 +186,9 @@ describe("repository style", () => {
         if (match !== null) found.push(`${path}: ${what} (${match[0]})`)
       }
       if (path === "README.md") {
+        const story = narrative(read(path))
         for (const [pattern, what] of HISTORY) {
-          const match = pattern.exec(body)
+          const match = pattern.exec(story)
           if (match !== null) found.push(`${path}: ${what} (${match[0]})`)
         }
       }
@@ -259,6 +267,7 @@ describe("repository style", () => {
     expect(plugin.uses).toBe(REUSABLE("reusable-plugin-ci.yml"))
     expect(plugin.with?.runner).toBe("boxd-public")
     expect(plugin.with?.install).toBe(true)
+    expect(plugin.with?.["opencode-version"]).toBe("2.5.1")
 
     // The pack suite is the one step of the local gate the reusable does not run.
     const pack = job(workflow, "pack")
@@ -274,15 +283,20 @@ describe("repository style", () => {
     expect(JSON.stringify(brand.steps)).toContain("brand-check")
     expect(JSON.stringify(brand.steps)).toContain("scripts/check-brand.sh")
 
+    // The organisation's repository standards check reads the caller, so it is its own job (decision 0058).
+    const standards = job(workflow, "repo-check")
+    expect(standards.uses).toBe(REUSABLE("reusable-repository-check.yml"))
+    expect(standards.with).toEqual({ runner: "boxd-public", kind: "plugin" })
+
     const aggregate = job(workflow, "ci")
     expect(aggregate.name).toBe("ci")
-    expect(needsOf(aggregate).sort()).toEqual(["brand", "docs", "pack", "plugin"])
+    expect(needsOf(aggregate).sort()).toEqual(["brand", "docs", "pack", "plugin", "repo-check"])
     // Without this condition a failed needed job skips ci, and a skipped required check passes.
     expect(aggregate.if).toBe("always()")
     expect(aggregate.steps).toBeDefined()
     // The names are not the guard: the step must compare each result with success and exit 1 on anything else.
     const aggregateText = read(".github/workflows/ci.yml")
-    for (const result of ["PLUGIN_RESULT", "DOCS_RESULT", "BRAND_RESULT", "PACK_RESULT"]) {
+    for (const result of ["PLUGIN_RESULT", "DOCS_RESULT", "BRAND_RESULT", "PACK_RESULT", "REPO_CHECK_RESULT"]) {
       expect(aggregateText).toMatch(new RegExp(`"\\$${result}" != "success"`))
     }
     expect(aggregateText).toMatch(/exit 1/)
@@ -314,15 +328,15 @@ describe("repository style", () => {
   test("the release workflow calls the reusable plugin release with a write token", () => {
     const workflow = parseYaml(read(".github/workflows/release.yml")) as Workflow
     const release = job(workflow, "release")
-    expect(release.uses).toBe(REUSABLE("reusable-plugin-release.yml"))
+    expect(release.uses).toBe(RELEASE)
     expect(release.with?.runner).toBe("boxd-public")
     expect(release.permissions).toMatchObject({ contents: "write" })
     expect(workflow.on?.push?.tags).toContain("v*")
   })
 
   test("no document names an OpenCode release other than the tested one", () => {
-    // The manifest's range is the one place `2.4.1` may appear, as the range's lower bound. Every other mention of an
-    // OpenCode release must be the version `tested` names, so a bump of the tested host cannot leave prose behind.
+    // The manifest's range is the one place its lower bound may appear. Every other mention of an OpenCode release
+    // must be the version `tested` names, so a bump of the tested host cannot leave prose behind.
     const pkg = JSON.parse(read("package.json")) as {
       capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
       devDependencies?: Record<string, string>
@@ -343,6 +357,31 @@ describe("repository style", () => {
       }
     }
     expect(found).toEqual([])
+  })
+
+  test("the repository names the release it carries: the package, the contract and the host it runs on", () => {
+    const pkg = JSON.parse(read("package.json")) as {
+      version: string
+      devDependencies?: Record<string, string>
+      capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
+    }
+    expect(pkg.version).toBe("0.0.8")
+    expect(pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.6.0",
+    )
+    for (const name of ["@opencode/plugin", "@opencode/sdk", "@opencode/client"]) {
+      expect(pkg.devDependencies?.[name]).toBe("2.5.1")
+    }
+    expect(pkg.capabilities.plugin.host).toEqual({ opencode: ">=2.4.5 <2.6.0", tested: ["2.5.1"] })
+
+    const lock = JSON.parse(read("package-lock.json")) as {
+      packages: Record<string, { version?: string; resolved?: string }>
+    }
+    const entry = lock.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
+    expect(entry?.version).toBe("0.6.0")
+    expect(entry?.resolved).toBe(
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#b3af392c48abf670a85706b13230af0db119d63e",
+    )
   })
 
   test("every relative link in the README and in docs/ resolves", () => {

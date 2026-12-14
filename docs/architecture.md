@@ -64,7 +64,7 @@ holds page content and never reaches disk.
 
 ## Setup order
 
-1. `assertHost(ctx, manifest)` refuses an OpenCode release outside `>=2.4.1 <2.5.0` with `HOST_UNTESTED`, unless
+1. `assertHost(ctx, manifest)` refuses an OpenCode release outside `>=2.4.5 <2.6.0` with `HOST_UNTESTED`, unless
    `options.allowUntestedHost` is true.
 2. `readSkills()` reads and checks every `skills/*/SKILL.md` before anything registers, so a bad file fails setup early
    with one `SCHEMA_VIOLATION`.

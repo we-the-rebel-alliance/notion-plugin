@@ -9,6 +9,7 @@ import {
   type AccountProfile,
   type AccountSignal,
   type AccountStatus,
+  type AccountTelemetryTrace,
   type StatusAnswer,
 } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { JsonSchema, Manifest, Owner } from "@we-the-rebel-alliance/plugin-contract/manifest"
@@ -71,21 +72,25 @@ async function signalsOf(deps: StatusDeps): Promise<Readonly<Record<string, Acco
   return signals
 }
 
-/** What the status handler and the `/notion` view share. `read` never keeps state: it asks the host when it runs. */
+/**
+ * What the status handler and the `/notion` view share. `read` never keeps state: it asks the host when it runs, and it
+ * continues the calling door's trace when there is one.
+ */
 export interface StatusReader {
   readonly handler: MethodHandler
-  read(unguardedAgents: UnguardedAgentsResult): Promise<StatusAnswer>
+  read(unguardedAgents: UnguardedAgentsResult, trace?: AccountTelemetryTrace): Promise<StatusAnswer>
 }
 
 /**
  * The status reader. The handler asks the register for the unguarded agents through `call.unguardedAgents()`; the
  * command view passes the same value, computed from `ctx.agent.list()` and the registration's rules, so both render one
- * answer.
+ * answer. A tool or RPC call also passes its `traceparent` and `tracestate`, so an account event continues the host's
+ * trace; the command view has no call, and the recorder starts a root trace.
  */
 export function createStatus(deps: StatusDeps): StatusReader {
   const profiles: readonly AccountProfile[] = deps.aliases.map((alias) => ({ alias }))
   const telemetry = createAccountTelemetry(deps.manifest, { version: deps.version })
-  const read = async (unguardedAgents: UnguardedAgentsResult): Promise<StatusAnswer> => {
+  const read = async (unguardedAgents: UnguardedAgentsResult, trace?: AccountTelemetryTrace): Promise<StatusAnswer> => {
     const problems = [...deps.problems]
     let accounts: readonly AccountStatus[]
     try {
@@ -96,7 +101,7 @@ export function createStatus(deps: StatusDeps): StatusReader {
       accounts = accountStatuses(profiles, {})
     }
     // The one recorder writes a change for each account, and nothing for a state that repeats.
-    telemetry.record(accounts)
+    telemetry.record(accounts, trace)
     return statusAnswer({
       manifest: deps.manifest,
       version: deps.version,
@@ -112,7 +117,10 @@ export function createStatus(deps: StatusDeps): StatusReader {
       input: EMPTY,
       output: STATUS_SCHEMA,
       async run(_input, call) {
-        return read(await call.unguardedAgents())
+        return read(await call.unguardedAgents(), {
+          traceparent: call.traceparent,
+          ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
+        })
       },
     },
     read,

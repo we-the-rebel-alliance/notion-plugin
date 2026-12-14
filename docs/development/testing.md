@@ -34,7 +34,7 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 | `test/host/host.test.ts` | the tested range and the clean `HOST_UNTESTED` refusal |
 | `test/host/registration.test.ts` | the registration against the real host's API |
 | `test/host/rpc.test.ts` | a populated `events_list` page over the host's RPC door, which encodes it against the page schema |
-| `test/host/skills.test.ts` | the real 2.4.5 host registers every skill and its YAML description |
+| `test/host/skills.test.ts` | the real 2.5.1 host registers every skill and its YAML description |
 | `test/pack/pack.test.ts` | the packed tarball and its file set |
 
 ## The conformance fixture

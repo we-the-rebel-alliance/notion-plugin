@@ -19,20 +19,28 @@ afterAll(() => {
   rmSync(dataHome, { recursive: true, force: true })
 })
 
+/** One spooled event, as the test reads it. */
+interface WrittenEvent {
+  readonly type: string
+  readonly data: Record<string, unknown>
+  readonly traceparent?: string
+  readonly tracestate?: string
+}
+
 /** The events the recorder has written so far, in order. */
-function writtenEvents(): { type: string; data: Record<string, unknown> }[] {
+function writtenEvents(): WrittenEvent[] {
   try {
     return readFileSync(eventLog, "utf8")
       .split("\n")
       .filter((line) => line.trim() !== "")
-      .map((line) => JSON.parse(line) as { type: string; data: Record<string, unknown> })
+      .map((line) => JSON.parse(line) as WrittenEvent)
   } catch {
     return []
   }
 }
 
 /** One event as the test reads it: its type, and the alias its data names. */
-const accountEvents = (events: { type: string; data: Record<string, unknown> }[]) =>
+const accountEvents = (events: readonly WrittenEvent[]) =>
   events.map((event) => [event.type, event.data["account"]])
 
 const statusFor = (servers: { name: string; status: { status: string; error?: string } }[]) => {
@@ -40,7 +48,7 @@ const statusFor = (servers: { name: string; status: { status: string; error?: st
   cache.set("work", { owner: { id: "notion:u-ana", label: "Ana Silva" }, workspace: { id: "ws-work", label: "Northwind Studio" } })
   const status = createStatus({
     manifest,
-    version: "0.0.7",
+    version: "0.0.8",
     hostVersion: HOST_VERSION,
     aliases: ["work", "personal"],
     problems: [],
@@ -58,8 +66,8 @@ describe("status", () => {
     ])
     const answer = await status.read({ ok: true, agents: ["plan"] })
     expect(answer.name).toBe("notion")
-    expect(answer.version).toBe("0.0.7")
-    expect(answer.host).toEqual({ version: HOST_VERSION, range: ">=2.4.1 <2.5.0", tested: [HOST_VERSION] })
+    expect(answer.version).toBe("0.0.8")
+    expect(answer.host).toEqual({ version: HOST_VERSION, range: ">=2.4.5 <2.6.0", tested: [HOST_VERSION] })
     expect(answer.state).toBe("needs_sign_in")
     expect(answer.accounts.map((account) => [account.alias, account.state])).toEqual([
       ["work", "ready"],
@@ -78,7 +86,7 @@ describe("status", () => {
     const cache = identities()
     const status = createStatus({
       manifest,
-      version: "0.0.7",
+      version: "0.0.8",
       hostVersion: HOST_VERSION,
       aliases: ["work", "personal"],
       problems: [],
@@ -104,6 +112,28 @@ describe("status", () => {
     expect(accountEvents(writtenEvents().slice(before + 2))).toEqual([["account.signed_out@1", "work"]])
   })
 
+  test("continues the call's trace on the account event it writes", async () => {
+    const status = createStatus({
+      manifest,
+      version: "0.0.8",
+      hostVersion: HOST_VERSION,
+      aliases: ["work"],
+      problems: [],
+      mcp: { list: async () => ({ data: [{ name: "notion-work", status: { status: "connected" } }] }) } as never,
+      identities: identities(),
+    })
+    const before = writtenEvents().length
+    const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    const call = methodCall("work", { traceparent, tracestate: "vendor=value", unguardedAgents: async () => ({ ok: true, agents: [] }) })
+
+    await status.handler.run({}, call)
+
+    const [event] = writtenEvents().slice(before)
+    expect(event?.type).toBe("account.signed_in@1")
+    expect(event?.traceparent).toBe(traceparent)
+    expect(event?.tracestate).toBe("vendor=value")
+  })
+
   test("a failed server is an error for its alias; a server that never registered asks for a sign-in", async () => {
     const status = statusFor([
       { name: "notion-work", status: { status: "failed", error: "the token was refused" } },
@@ -120,7 +150,7 @@ describe("status", () => {
     const cache = identities()
     const status = createStatus({
       manifest,
-      version: "0.0.7",
+      version: "0.0.8",
       hostVersion: HOST_VERSION,
       aliases: ["work"],
       problems: ["Your mcp.servers.notion points at another server."],
@@ -147,8 +177,8 @@ describe("status", () => {
   test("formats the command view without content", () => {
     const text = formatStatus({
       name: "notion",
-      version: "0.0.7",
-      host: { version: HOST_VERSION, range: ">=2.4.1 <2.5.0", tested: [HOST_VERSION] },
+      version: "0.0.8",
+      host: { version: HOST_VERSION, range: ">=2.4.5 <2.6.0", tested: [HOST_VERSION] },
       state: "ready",
       accounts: [{ alias: "work", state: "ready", owner: { id: "notion:u-ana", label: "Ana Silva" } }],
       unguardedAgents: [],
