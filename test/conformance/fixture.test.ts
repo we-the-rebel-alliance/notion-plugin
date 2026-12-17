@@ -8,6 +8,7 @@ import { manifest, PACKAGE, version } from "../../src/manifest.ts"
 import { createStatus } from "../../src/handlers/status.ts"
 import { eventsHandler } from "../../src/handlers/events.ts"
 import { probeHandler } from "../../src/handlers/probe.ts"
+import { planRevokeHandler, revokeHandler } from "../../src/handlers/revoke.ts"
 import { identities } from "../../src/provider/identity.ts"
 import { createProvider } from "../../src/provider/notion.ts"
 import { watchAccountStatus } from "../../src/watch.ts"
@@ -38,6 +39,8 @@ async function recorded() {
     status: status.handler,
     probe: probeHandler(provider, cache),
     events_list: eventsHandler(provider, cache, () => NOW),
+    plan_revoke: planRevokeHandler(),
+    revoke: revokeHandler({ clearIdentity: (alias) => cache.clear(alias) }),
   }
 
   const probeWork = await handlers.probe.run({ source: "pages" }, methodCall("work"))
@@ -45,6 +48,8 @@ async function recorded() {
   const workPage = await handlers.events_list.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))
   const personalPage = await handlers.events_list.run({ source: "pages", since: "2026-11-15" }, methodCall("personal"))
   const emptyPage = await handlers.events_list.run({ source: "pages", since: "2026-11-20T00:00:00Z" }, methodCall("work"))
+  const revokePreview = (await handlers.plan_revoke.run({}, methodCall("work"))) as { output: unknown; changes: unknown; cost: unknown; trust: unknown }
+  const revokeCommit = await handlers.revoke.run({ planId: "plan_fixture_revoke_1" }, { ...methodCall("work"), plan: revokePreview } as never)
 
   const cursor = (workPage as { cursor: string }).cursor
   let crossed: string | undefined
@@ -108,6 +113,18 @@ async function recorded() {
       },
     },
     events: { emitted, status: statusAnswer },
+    actions: [
+      {
+        id: "notion.revoke",
+        preview: { answer: { output: revokePreview.output, changes: revokePreview.changes, cost: revokePreview.cost, trust: revokePreview.trust } },
+        commit: { answer: revokeCommit },
+      },
+    ],
+    rpc: {
+      inputs: {
+        plan_revoke: {},
+      },
+    },
     namespace: manifest.plugin.summary,
   }
 

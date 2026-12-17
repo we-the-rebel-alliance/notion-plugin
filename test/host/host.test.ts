@@ -33,7 +33,7 @@ describe("the built plugin on the real OpenCode host", () => {
       expect(run.namespace?.name).toBe("notion")
       expect(run.rpc?.id).toBe("notion")
       expect(run.rpc?.events).toEqual(["account"])
-      expect(run.tools.map((tool) => tool.name).sort()).toEqual(["events_list", "probe", "status"])
+      expect(run.tools.map((tool) => tool.name).sort()).toEqual(["accounts_list", "events_list", "plan_revoke", "probe", "revoke", "status"])
 
       const missing = await run.call("events_list", {}, {})
       expect(missing).toMatchObject({ ok: false, code: "ACCOUNT_REQUIRED" })
