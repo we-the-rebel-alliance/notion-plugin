@@ -22,13 +22,13 @@ describe("the capabilities manifest", () => {
     expect(pkg.private).toBe(true)
     expect(pkg.publishConfig).toBeUndefined()
 
-    // A tools-only plugin over a vendor's MCP server keeps `actions` empty (contract §6): the vendor's server owns
-    // every write, so the plugin has no preview and commit method for an action to name.
-    expect(manifest.actions).toEqual([])
+    // A tools-only plugin over a vendor's MCP server keeps write actions to Notion's server,
+    // except the local `notion.revoke` action that clears cached identity and resets one alias's connection.
+    expect(manifest.actions.map((action) => action.id)).toEqual(["notion.revoke"])
     const ownWrites = Object.entries(manifest.methods).filter(([name, method]) => !name.startsWith("mcp:") && method.class !== "read")
-    expect(ownWrites).toEqual([])
+    expect(ownWrites.map(([name]) => name)).toEqual(["revoke"])
     const writeClasses = new Set(["write", "send", "share", "delete", "admin"])
-    const written = Object.entries(manifest.methods).filter(([, method]) => writeClasses.has(method.class))
+    const written = Object.entries(manifest.methods).filter(([name, method]) => name !== "revoke" && writeClasses.has(method.class))
     expect(written.length).toBeGreaterThan(0)
     for (const [name] of written) expect(name.startsWith("mcp:")).toBe(true)
   })
@@ -41,14 +41,18 @@ describe("the capabilities manifest", () => {
     expect(hostInRange(HOST_VERSION)).toBe(true)
     expect(hostInRange("2.4.5")).toBe(true)
     expect(hostInRange("2.6.0")).toBe(false)
-    expect(manifest.accounts).toEqual({ via: "mcp", owner: "notion" })
+    expect(manifest.accounts).toEqual({
+      via: "mcp",
+      profile: { $ref: "#/options/properties/accounts/additionalProperties" },
+      owner: "notion",
+    })
   })
 
-  test("classifies the 79 pass-through tools and the three own methods", () => {
-    expect(Object.keys(manifest.methods)).toHaveLength(82)
+  test("classifies the 79 pass-through tools and the six own methods", () => {
+    expect(Object.keys(manifest.methods)).toHaveLength(85)
     expect(Object.keys(manifest.methods).filter((method) => method.startsWith("mcp:"))).toHaveLength(79)
-    expect(classCount("read")).toBe(41)
-    expect(classCount("write")).toBe(19)
+    expect(classCount("read")).toBe(43)
+    expect(classCount("write")).toBe(20)
     expect(classCount("send")).toBe(7)
     expect(classCount("share")).toBe(1)
     expect(classCount("delete")).toBe(5)
@@ -60,7 +64,7 @@ describe("the capabilities manifest", () => {
     expect(manifest.methods["mcp:notion-connector-search"]).toMatchObject({ class: "read", effect: "ask" })
     expect(manifest.methods["mcp:notion-ai-search"]).toMatchObject({ class: "read" })
     expect(manifest.methods["mcp:notion-ai-search"]?.effect).toBeUndefined()
-    expect(Object.entries(manifest.methods).filter(([, method]) => method.accounts === "optional").map(([name]) => name)).toEqual(["probe", "events_list"])
+    expect(Object.entries(manifest.methods).filter(([, method]) => method.accounts === "optional").map(([name]) => name)).toEqual(["probe", "events_list", "plan_revoke", "revoke"])
     expect(Object.entries(manifest.methods).filter(([, method]) => method.effect === "ask").map(([name]) => name).sort()).toEqual([
       "mcp:notion-calendar-list-contacts",
       "mcp:notion-calendar-list-coworkers-events",
@@ -72,6 +76,7 @@ describe("the capabilities manifest", () => {
       "mcp:notion-query-sessions",
       "mcp:notion-read-session-event",
       "mcp:notion-search-sessions",
+      "revoke",
     ])
   })
 
@@ -94,7 +99,7 @@ describe("the capabilities manifest", () => {
     ])
     expect(manifest.sources[0]?.urlHosts).toEqual([...URL_HOSTS])
     expect(manifest.sources[0]?.maxBytes).toBe(MAX_BYTES)
-    expect(manifest.actions).toEqual([])
+    expect(manifest.actions.map((action) => action.id)).toEqual(["notion.revoke"])
     expect(manifest.events).toEqual({ account: {} })
   })
 

@@ -1,10 +1,12 @@
 import { Plugin } from "@opencode/plugin"
 import { accessLevel, rulesFor, unguardedAgents } from "@we-the-rebel-alliance/plugin-contract/access"
-import { redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { accountName, redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
 import { registerNotionAccounts, type ServerSource } from "./accounts.ts"
+import { accountsListHandler } from "./handlers/accounts-list.ts"
 import { eventsHandler } from "./handlers/events.ts"
 import { probeHandler } from "./handlers/probe.ts"
+import { planRevokeHandler, revokeHandler } from "./handlers/revoke.ts"
 import { createStatus } from "./handlers/status.ts"
 import { manifest, version } from "./manifest.ts"
 import { identities } from "./provider/identity.ts"
@@ -41,8 +43,28 @@ export default Plugin.define({
     })
     const handlers = {
       status: status.handler,
+      accounts_list: accountsListHandler({ aliases: accounts.aliases, mcp: ctx.mcp, provider, identities: cache }),
       probe: probeHandler(provider, cache),
       events_list: eventsHandler(provider, cache),
+      plan_revoke: planRevokeHandler(),
+      revoke: revokeHandler({
+        clearIdentity: (alias) => cache.clear(alias),
+        revokeAccount: async (alias) => {
+          const server = accountName("notion", alias)
+          const listed = await ctx.mcp.list().catch(() => undefined)
+          const entry = listed?.data.find((item) => item.name === server)
+          const integrationID = typeof entry?.integrationID === "string" && entry.integrationID.trim() !== "" ? entry.integrationID : server
+          const connection = await ctx.integration.connection.active(integrationID).catch(() => undefined)
+          if (connection === undefined) return
+          await ctx.integration.connection
+            .status({
+              integrationID,
+              connection,
+              status: { status: "needs_auth", message: "Notion sign-in revoked for this alias. Sign in again." },
+            })
+            .catch(() => undefined)
+        },
+      }),
     }
     const registration = await register(ctx, manifest, handlers, { telemetry: { version } })
     const skillsRegistration = await registerSkills(ctx, skills)

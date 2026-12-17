@@ -61,8 +61,8 @@ their workspace.
   `we-the-rebel-alliance-notion-plugin-<version>.tgz` (the committed `dist/index.js`, its capability manifest at wire
   version 1 and the tested host range `>=2.4.5 <2.6.0`), the `conformance.json` report from `plugin-kit check --json`
   and `SHA256SUMS` for both. No npm package is published.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.6.0`, pinned by tag in `package.json` and by commit
-  `b3af392c48abf670a85706b13230af0db119d63e` in `package-lock.json`; OpenCode's plugin API `2.5.1`; and Notion's MCP
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.8.0`, pinned by tag in `package.json` and by commit
+  `97fdf34a7deb0aebacf364b94174312a9ed41eff` in `package-lock.json`; OpenCode's plugin API `2.5.1`; and Notion's MCP
   server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves without a version to
   pin.
 - **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode. `deploy` does not run it.
@@ -147,8 +147,11 @@ The plugin's contract surface, generated from `package.json`.
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
 | `status` | read | none | none |
+| `accounts_list` | read | none | `notion-get-self` |
 | `probe` | read | optional | `notion-get-self` |
 | `events_list` | read | optional | `notion-get-self`, `notion-search` |
+| `plan_revoke` | read | optional | none |
+| `revoke` | write | optional | none |
 | `mcp:notion-ai-search` | read | none | none |
 | `mcp:notion-connector-search` | read | none | none |
 | `mcp:notion-calendar-cancel-events` | delete | none | none |
@@ -237,7 +240,9 @@ The plugin's contract surface, generated from `package.json`.
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `notion.revoke` | local | `plan_revoke` | `revoke` |
 
 ### Bus events
 

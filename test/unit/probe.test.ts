@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest"
 import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
+import { accountsListHandler } from "../../src/handlers/accounts-list.ts"
 import { probeHandler } from "../../src/handlers/probe.ts"
+import { planRevokeHandler, revokeHandler } from "../../src/handlers/revoke.ts"
 import { identities } from "../../src/provider/identity.ts"
 import { createProvider } from "../../src/provider/notion.ts"
 import { methodCall } from "../support/call.ts"
@@ -50,5 +52,48 @@ describe("probe", () => {
     const { handler } = probeFor()
     await expect(handler.run({ source: "other" }, methodCall("work"))).rejects.toSatisfy((error: unknown) => codeOf(error) === "SOURCE_UNKNOWN")
     await expect(handler.run({ limit: 1 }, methodCall("work"))).rejects.toSatisfy((error: unknown) => codeOf(error) === "INPUT_INVALID")
+  })
+
+  test("accounts_list and revoke keep aliases isolated", async () => {
+    const fake = createFakeTools({
+      workspaces: {
+        ...WORKSPACES,
+        personal: { ...WORKSPACES["personal"]!, status: "needs_auth" },
+      },
+    })
+    const provider = createProvider({ tool: fake.tool, mcp: fake.mcp, owned: () => true })
+    const cache = identities()
+    const list = accountsListHandler({ aliases: ["work", "personal"], mcp: fake.mcp, provider, identities: cache })
+    const listed = await list.run({}, methodCall("work"))
+    expect(listed).toEqual({
+      accounts: [
+        {
+          account: "work",
+          userId: "u-ana",
+          name: "Ana Silva",
+          workspaceId: "ws-work",
+          workspace: "Northwind Studio",
+          active: true,
+        },
+      ],
+      trust: "untrusted",
+    })
+    expect(cache.get("work")).toBeDefined()
+    cache.set("personal", { owner: { id: "notion:u-p", label: "Personal" } })
+
+    const revoked: string[] = []
+    const plan = planRevokeHandler()
+    const revoke = revokeHandler({
+      clearIdentity: (alias) => cache.clear(alias),
+      revokeAccount: async (alias) => {
+        revoked.push(alias)
+      },
+    })
+    const preview = await plan.run({}, methodCall("work"))
+    const committed = await revoke.run({ planId: "plan_revoke_1" }, { ...methodCall("work"), plan: preview } as never)
+    expect(committed).toEqual({ account: "work", revoked: true, trust: "untrusted" })
+    expect(revoked).toEqual(["work"])
+    expect(cache.get("work")).toBeUndefined()
+    expect(cache.get("personal")).toBeDefined()
   })
 })

@@ -82,7 +82,7 @@ describe("the packed plugin", () => {
       try {
         expect(runHost.failure).toBeUndefined()
         expect(runHost.definition?.id).toBe("notion")
-        expect(runHost.tools.map((tool) => tool.name).sort()).toEqual(["events_list", "probe", "status"])
+        expect(runHost.tools.map((tool) => tool.name).sort()).toEqual(["accounts_list", "events_list", "plan_revoke", "probe", "revoke", "status"])
       } finally {
         await runHost.close()
       }
