@@ -48,7 +48,7 @@ async function recorded() {
   const workPage = await handlers.events_list.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))
   const personalPage = await handlers.events_list.run({ source: "pages", since: "2026-11-15" }, methodCall("personal"))
   const emptyPage = await handlers.events_list.run({ source: "pages", since: "2026-11-20T00:00:00Z" }, methodCall("work"))
-  const revokePreview = (await handlers.plan_revoke.run({}, methodCall("work"))) as { output: unknown; changes: unknown; trust: unknown }
+  const revokePreview = (await handlers.plan_revoke.run({}, methodCall("work"))) as { output: unknown; changes: unknown; cost: unknown; trust: unknown }
   const revokeCommit = await handlers.revoke.run({ planId: "plan_fixture_revoke_1" }, { ...methodCall("work"), plan: revokePreview } as never)
 
   const cursor = (workPage as { cursor: string }).cursor
@@ -116,7 +116,7 @@ async function recorded() {
     actions: [
       {
         id: "notion.revoke",
-        preview: { answer: { output: revokePreview.output, changes: revokePreview.changes, trust: revokePreview.trust } },
+        preview: { answer: { output: revokePreview.output, changes: revokePreview.changes, cost: revokePreview.cost, trust: revokePreview.trust } },
         commit: { answer: revokeCommit },
       },
     ],

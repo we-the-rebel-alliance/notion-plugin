@@ -137,7 +137,9 @@ OpenCode names it `<server>_<tool>`, and the alias selects the server. All of th
 name, or sign in with the account whose tools you want. `notion-connector-search` searches the sources connected in
 Notion, not Notion pages, so it asks even at `all`.
 
-No action is declared. Every write is one of Notion's pass-through tools, so the plugin has no preview or commit of its
-own; the vendor's server and OpenCode's rules own the call. The pinned contract keeps `actions` empty for a tools-only
-plugin over a vendor's MCP server (§6), and every write-capable tool stays a `mcp:` row in Methods with its class and
-effect.
+`accounts_list` lists every connected Notion account alias (`{ account, userId, name, workspaceId?, workspace?, active }`) in
+options order, omitting signed-out aliases.
+
+`notion.revoke` (`effect: "local"`) pairs `plan_revoke` and `revoke` to clear cached identity and reset one alias's MCP
+connection to `needs_auth` without affecting other aliases. Notion's own writes remain `mcp:` rows in Methods with
+their class and effect, owned by Notion's MCP server and OpenCode's access rules.
