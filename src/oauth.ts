@@ -45,7 +45,9 @@ export function redirectProblem(value: string): string | undefined {
   if (url.protocol !== "https:" && url.protocol !== "http:") return "must use https: or http:"
   if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname)) return "must use https: unless it points at localhost, 127.0.0.1 or [::1]"
   if (url.username !== "" || url.password !== "") return "must not carry a user name or password"
-  if (url.search !== "" || url.hash !== "") return "must not carry a query or a fragment"
+  // A bare trailing `?` or `#` carries no query and no fragment to `URL`, but it is still a query or fragment marker
+  // the authorization server would match against a registered redirect, so it is refused rather than trimmed away.
+  if (value.includes("?") || value.includes("#")) return "must not carry a query or a fragment"
   return undefined
 }
 
@@ -66,7 +68,14 @@ function redirectOf(block: unknown, where: string): OAuthRedirect | undefined {
   const rawPort = block["callbackPort"]
   if (absent(rawUri) && absent(rawPort)) return undefined
   const next = `Set both redirectUri and callbackPort in ${where}, or neither.`
-  if (typeof rawUri !== "string" || rawUri.trim() === "") {
+  // Each refusal names the value that is wrong, so a wrong type or a blank value is never reported as a missing pair.
+  if (rawUri !== undefined && typeof rawUri !== "string") {
+    throw invalid(`${where}.redirectUri`, "must be an absolute URL string", next)
+  }
+  if (typeof rawUri === "string" && rawUri.trim() === "") {
+    throw invalid(`${where}.redirectUri`, "is empty, so it names no address", next)
+  }
+  if (typeof rawUri !== "string") {
     throw invalid(where, "sets callbackPort without redirectUri", next)
   }
   const uri = rawUri.trim()

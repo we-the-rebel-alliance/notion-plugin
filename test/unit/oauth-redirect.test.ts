@@ -6,13 +6,29 @@
  * `registerNotionAccounts`, so a change to either shows up here. A sign-in with no redirect keeps `scope: "default"`
  * and nothing else, which is what keeps Notion's client ID metadata document available.
  */
-import { describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { registerNotionAccounts } from "../../src/accounts.ts"
 import { manifest } from "../../src/manifest.ts"
 import { oauthRedirectFrom, OAUTH_PORT_ENV, OAUTH_REDIRECT_ENV, redirectProblem } from "../../src/oauth.ts"
 import { serverConfig } from "../../src/provider/server.ts"
 
 const EMPTY_ENV: Readonly<Record<string, string | undefined>> = {}
+
+// The environment a person's shell happens to carry must never reach these tests: the options reader takes the OAuth
+// environment pair from `process.env`, so it is saved, cleared and restored around every test.
+const AMBIENT: Record<string, string | undefined> = {}
+beforeEach(() => {
+  for (const key of [OAUTH_REDIRECT_ENV, OAUTH_PORT_ENV]) {
+    AMBIENT[key] = process.env[key]
+    delete process.env[key]
+  }
+})
+afterEach(() => {
+  for (const key of [OAUTH_REDIRECT_ENV, OAUTH_PORT_ENV]) {
+    if (AMBIENT[key] === undefined) delete process.env[key]
+    else process.env[key] = AMBIENT[key]
+  }
+})
 const HOSTED = "https://vm.example.test/oauth/notion/callback"
 const MCP_URL = "https://mcp.notion.com/mcp"
 
@@ -120,17 +136,12 @@ describe("the OAuth redirect", () => {
   test("the environment pair fills an alias that sets no redirect of its own", async () => {
     process.env[OAUTH_REDIRECT_ENV] = HOSTED
     process.env[OAUTH_PORT_ENV] = "8787"
-    try {
-      const fake = fakeContext()
-      const result = await registerNotionAccounts(fake.ctx, manifest, { accounts: { work: {} } })
-      expect(result.problems).toEqual([])
-      expect(fake.sets).toEqual([
-        ["notion-work", { type: "remote", url: MCP_URL, oauth: { scope: "default", redirect_uri: HOSTED, callback_port: 8787 } }],
-      ])
-    } finally {
-      delete process.env[OAUTH_REDIRECT_ENV]
-      delete process.env[OAUTH_PORT_ENV]
-    }
+    const fake = fakeContext()
+    const result = await registerNotionAccounts(fake.ctx, manifest, { accounts: { work: {} } })
+    expect(result.problems).toEqual([])
+    expect(fake.sets).toEqual([
+      ["notion-work", { type: "remote", url: MCP_URL, oauth: { scope: "default", redirect_uri: HOSTED, callback_port: 8787 } }],
+    ])
   })
 
   test("an invalid redirect URL or port is refused, and the value never appears in the error", () => {
@@ -150,6 +161,28 @@ describe("the OAuth redirect", () => {
     for (const [raw, expected] of cases) {
       expect(() => oauthRedirectFrom(raw, undefined, EMPTY_ENV)).toThrow(expected)
     }
+  })
+
+  test("a trailing query or fragment marker is refused, even when it carries nothing", () => {
+    expect(redirectProblem(`${HOSTED}?`)).toBe("must not carry a query or a fragment")
+    expect(redirectProblem(`${HOSTED}#`)).toBe("must not carry a query or a fragment")
+    expect(redirectProblem("http://127.0.0.1:8765/callback?")).toBe("must not carry a query or a fragment")
+    expect(() => oauthRedirectFrom({ oauth: { redirectUri: `${HOSTED}?`, callbackPort: 8765 } }, undefined, EMPTY_ENV)).toThrow(
+      /OPTIONS_INVALID: oauth\.redirectUri must not carry a query or a fragment/,
+    )
+  })
+
+  test("a redirectUri of the wrong type or a blank value names its own fault, never a missing pair", () => {
+    for (const rawUri of [42, null, true] as const) {
+      expect(() => oauthRedirectFrom({ oauth: { redirectUri: rawUri, callbackPort: 8765 } }, undefined, EMPTY_ENV)).toThrow(
+        /OPTIONS_INVALID: oauth\.redirectUri must be an absolute URL string/,
+      )
+    }
+    expect(() => oauthRedirectFrom({ oauth: { redirectUri: "   ", callbackPort: 8765 } }, undefined, EMPTY_ENV)).toThrow(
+      /OPTIONS_INVALID: oauth\.redirectUri is empty, so it names no address/,
+    )
+    // A port with genuinely no redirectUri is the one case that reports the missing half of the pair.
+    expect(() => oauthRedirectFrom({ oauth: { callbackPort: 8765 } }, undefined, EMPTY_ENV)).toThrow(/sets callbackPort without redirectUri/)
   })
 
   test("an unknown key in an oauth block or a profile is refused rather than ignored", () => {

@@ -1,6 +1,23 @@
-import { describe, expect, test } from "vitest"
+import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { registerNotionAccounts } from "../../src/accounts.ts"
 import { manifest } from "../../src/manifest.ts"
+import { OAUTH_PORT_ENV, OAUTH_REDIRECT_ENV } from "../../src/oauth.ts"
+
+// The environment a person's shell happens to carry must never reach these tests: the options reader takes the OAuth
+// environment pair from `process.env`, so it is saved, cleared and restored around every test.
+const AMBIENT: Record<string, string | undefined> = {}
+beforeEach(() => {
+  for (const key of [OAUTH_REDIRECT_ENV, OAUTH_PORT_ENV]) {
+    AMBIENT[key] = process.env[key]
+    delete process.env[key]
+  }
+})
+afterEach(() => {
+  for (const key of [OAUTH_REDIRECT_ENV, OAUTH_PORT_ENV]) {
+    if (AMBIENT[key] === undefined) delete process.env[key]
+    else process.env[key] = AMBIENT[key]
+  }
+})
 
 function fakeContext(existing: Record<string, unknown> = {}) {
   const servers = new Map<string, unknown>(Object.entries(existing))
