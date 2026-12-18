@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Sign-in behind an HTTPS reverse proxy that forwards to the local listener, with the redirect left out when nobody sets
+one so Notion's own discovery still applies:
+
+- **OAuth redirect options:** a new optional `oauth: { redirectUri, callbackPort }` at the top level and under
+  `accounts.<alias>.oauth`, and `NOTION_OAUTH_REDIRECT_URI` and `NOTION_OAUTH_CALLBACK_PORT` for a managed deployment.
+  Both variables must be set together. Precedence is the alias, then top-level `oauth`, then the environment pair.
+- **Forwarding:** `redirect_uri` and `callback_port` reach `Mcp.RemoteConfig.oauth` beside the pinned
+  `scope: "default"` only when they were set, so a sign-in with no redirect keeps OpenCode's own loopback callback or
+  Notion's client ID metadata document.
+- **Refusals:** a redirect must be an `https:` URL or an `http:` loopback one, with no user name, password, query or
+  fragment, and a half pair, a non-integer port or a port outside 1 to 65535 is `OPTIONS_INVALID`. A refused value
+  registers no server.
+- `test/unit/oauth-redirect.test.ts` proves the precedence, the refusals, the forwarding and the discovery preservation.
+
 ## 0.0.8 (2026-12-14)
 
 Runs on OpenCode 2.5.1 and plugin-contract v0.6.0, and applies Decision 0058.
