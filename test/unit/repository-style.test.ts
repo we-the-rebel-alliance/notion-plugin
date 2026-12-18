@@ -365,7 +365,7 @@ describe("repository style", () => {
       devDependencies?: Record<string, string>
       capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(pkg.version).toBe("0.0.8")
+    expect(pkg.version).toBe("0.0.9")
     expect(pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(
       "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.0",
     )
