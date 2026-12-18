@@ -16,8 +16,9 @@ one so Notion's own discovery still applies:
   registers no server.
 - **Account registration:** `registerNotionAccounts` in `src/accounts.ts` reads the same resolution, so a hosted
   redirect and the environment pair reach every alias.
-- **Contract pin:** `@we-the-rebel-alliance/plugin-contract` stays at the released `v0.8.0` tag, with the multi-account
-  reconciliation and the `notion.revoke` output alignment that the tag carries.
+- **Contract pin and account tools:** `@we-the-rebel-alliance/plugin-contract` moves from `v0.6.0` to the released
+  `v0.8.0` tag (#56), adding the new `notion.revoke` action and the `accounts_list`, `plan_revoke` and `revoke` tools
+  alongside multi-account reconciliation.
 - `test/unit/oauth-redirect.test.ts` proves the precedence, the refusals, the forwarding and the discovery preservation.
 - `package.json`, `package-lock.json`, the built `dist/index.js`, `fixtures/conformance.json`, the install pins and this
   changelog name version `0.0.9`.
