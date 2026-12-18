@@ -20,6 +20,7 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 | File | What it proves |
 |---|---|
 | `test/unit/accounts.test.ts` | one MCP server per alias, the adoption of the user's own `notion` entry and the conflict |
+| `test/unit/oauth-redirect.test.ts` | the OAuth redirect precedence (alias, top-level, `NOTION_OAUTH_*` environment pair), the URL and port refusals, the `callback_port` forwarding and the discovery preservation when no redirect is set |
 | `test/unit/events.test.ts` | the search walk, last-edit ordering, the plan gate, gaps, the URL filter and the cursor |
 | `test/unit/lockfile.test.ts` | the contract's tag and commit, and every `cross-spawn` copy past its advisory |
 | `test/unit/manifest.test.ts` | the manifest's methods, classes, accounts, source and events |

@@ -1,6 +1,7 @@
 import type { Mcp, Plugin } from "@opencode/plugin"
 import { accountsOf, registerAccounts } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { oauthRedirectFrom, type OAuthRedirect } from "./oauth.ts"
 import { displayUrl, NOTION_MCP_URL, serverConfig } from "./provider/server.ts"
 
 /** Who owns the `notion` server: this plugin, the user's own entry at Notion's URL, or a server at another URL. */
@@ -94,11 +95,19 @@ export async function registerNotionAccounts(
             accounts: Object.fromEntries(toRegister.map((alias) => [alias, (declared as Record<string, unknown>)[alias] ?? {}])),
           }
         : options
-    const result = await registerAccounts(ctx, {
-      manifest,
-      options: narrowed,
-      server: () => serverConfig(),
-    })
+    let result: Awaited<ReturnType<typeof registerAccounts>>
+    try {
+      // Check every alias's redirect before registering, so one bad value registers no server.
+      const redirects = new Map<string, OAuthRedirect | undefined>()
+      for (const alias of toRegister) redirects.set(alias, oauthRedirectFrom(narrowed, alias))
+      result = await registerAccounts(ctx, {
+        manifest,
+        options: narrowed,
+        server: (account) => serverConfig(redirects.has(account.alias) ? redirects.get(account.alias) : oauthRedirectFrom(narrowed, account.alias)),
+      })
+    } catch (error) {
+      return { aliases, registered: [], problems: [error instanceof Error ? error.message : String(error)], ...(source === undefined ? {} : { source }) }
+    }
     registered = result.accounts.map((account) => account.alias)
     problems.push(...result.problems)
   }

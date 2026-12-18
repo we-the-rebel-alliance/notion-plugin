@@ -23267,11 +23267,95 @@ function assertHost(context, manifest2) {
   );
 }
 
+// src/oauth.ts
+var LOOPBACK_HOSTS = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
+var OAUTH_REDIRECT_ENV = "NOTION_OAUTH_REDIRECT_URI";
+var OAUTH_PORT_ENV = "NOTION_OAUTH_CALLBACK_PORT";
+var OAUTH_KEYS = ["redirectUri", "callbackPort"];
+var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isPort = (value) => typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 65535;
+var absent = (value) => value === void 0 || value === null || value === "";
+function invalid(where, message2, next) {
+  return new Error(`OPTIONS_INVALID: ${where} ${message2}. Next step: ${next}`);
+}
+function redirectProblem(value) {
+  let url2;
+  try {
+    url2 = new URL(value);
+  } catch {
+    return "must be an absolute URL";
+  }
+  if (url2.protocol !== "https:" && url2.protocol !== "http:") return "must use https: or http:";
+  if (url2.protocol === "http:" && !LOOPBACK_HOSTS.has(url2.hostname)) return "must use https: unless it points at localhost, 127.0.0.1 or [::1]";
+  if (url2.username !== "" || url2.password !== "") return "must not carry a user name or password";
+  if (url2.search !== "" || url2.hash !== "") return "must not carry a query or a fragment";
+  return void 0;
+}
+function redirectOf(block, where) {
+  if (block === void 0) return void 0;
+  if (!isRecord(block)) {
+    throw invalid(where, "must be an object with redirectUri and callbackPort", `Set ${where} to { "redirectUri": "https://host/callback", "callbackPort": 8765 }, or remove it.`);
+  }
+  const unknown2 = Object.keys(block).find((key) => !OAUTH_KEYS.includes(key));
+  if (unknown2 !== void 0) {
+    throw invalid(`${where}.${unknown2}`, "is not an oauth redirect option", `Remove it: ${where} accepts redirectUri and callbackPort.`);
+  }
+  const rawUri = block["redirectUri"];
+  const rawPort = block["callbackPort"];
+  if (absent(rawUri) && absent(rawPort)) return void 0;
+  const next = `Set both redirectUri and callbackPort in ${where}, or neither.`;
+  if (typeof rawUri !== "string" || rawUri.trim() === "") {
+    throw invalid(where, "sets callbackPort without redirectUri", next);
+  }
+  const uri = rawUri.trim();
+  const problem = redirectProblem(uri);
+  if (problem !== void 0) throw invalid(`${where}.redirectUri`, problem, next);
+  if (!isPort(rawPort)) {
+    throw invalid(`${where}.callbackPort`, "must be a whole number from 1 to 65535, set beside redirectUri", next);
+  }
+  return { redirectUri: uri, callbackPort: rawPort };
+}
+function redirectFromEnv(env) {
+  const uri = env[OAUTH_REDIRECT_ENV]?.trim() ?? "";
+  const portText = env[OAUTH_PORT_ENV]?.trim() ?? "";
+  if (uri === "" && portText === "") return void 0;
+  const next = `Set both ${OAUTH_REDIRECT_ENV} and ${OAUTH_PORT_ENV}, or unset both.`;
+  if (uri === "") throw invalid("options", `reads ${OAUTH_PORT_ENV} without ${OAUTH_REDIRECT_ENV}`, next);
+  if (portText === "") throw invalid("options", `reads ${OAUTH_REDIRECT_ENV} without ${OAUTH_PORT_ENV}`, next);
+  const problem = redirectProblem(uri);
+  if (problem !== void 0) throw invalid(`the ${OAUTH_REDIRECT_ENV} value`, problem, next);
+  const port = /^\d{1,5}$/u.test(portText) ? Number(portText) : void 0;
+  if (port === void 0 || !isPort(port)) throw invalid(`the ${OAUTH_PORT_ENV} value`, "must be a whole number from 1 to 65535", next);
+  return { redirectUri: uri, callbackPort: port };
+}
+function profileOf(options, alias) {
+  if (alias === void 0) return void 0;
+  const accounts = options["accounts"];
+  if (!isRecord(accounts)) return void 0;
+  const profile = accounts[alias];
+  return isRecord(profile) ? profile : void 0;
+}
+function oauthRedirectFrom(options, alias, env = process.env) {
+  const profile = profileOf(options, alias);
+  const fromAlias = profile === void 0 ? void 0 : redirectOf(profile["oauth"], `accounts.${alias}.oauth`);
+  if (fromAlias !== void 0) return fromAlias;
+  const fromTop = redirectOf(options["oauth"], "oauth");
+  if (fromTop !== void 0) return fromTop;
+  return redirectFromEnv(env);
+}
+
 // src/provider/server.ts
 var NOTION_MCP_URL = "https://mcp.notion.com/mcp";
 var OAUTH_SCOPE = "default";
-function serverConfig() {
-  return { type: "remote", url: NOTION_MCP_URL, oauth: { scope: OAUTH_SCOPE } };
+function serverConfig(oauth) {
+  return {
+    type: "remote",
+    url: NOTION_MCP_URL,
+    oauth: {
+      scope: OAUTH_SCOPE,
+      ...oauth === void 0 ? {} : { redirect_uri: oauth.redirectUri, callback_port: oauth.callbackPort }
+    }
+  };
 }
 function displayUrl(url2) {
   try {
@@ -23327,11 +23411,18 @@ async function registerNotionAccounts(ctx, manifest2, options) {
       ...options,
       accounts: Object.fromEntries(toRegister.map((alias) => [alias, declared[alias] ?? {}]))
     } : options;
-    const result = await registerAccounts(ctx, {
-      manifest: manifest2,
-      options: narrowed,
-      server: () => serverConfig()
-    });
+    let result;
+    try {
+      const redirects = /* @__PURE__ */ new Map();
+      for (const alias of toRegister) redirects.set(alias, oauthRedirectFrom(narrowed, alias));
+      result = await registerAccounts(ctx, {
+        manifest: manifest2,
+        options: narrowed,
+        server: (account) => serverConfig(redirects.has(account.alias) ? redirects.get(account.alias) : oauthRedirectFrom(narrowed, account.alias))
+      });
+    } catch (error2) {
+      return { aliases, registered: [], problems: [error2 instanceof Error ? error2.message : String(error2)], ...source2 === void 0 ? {} : { source: source2 } };
+    }
     registered = result.accounts.map((account) => account.alias);
     problems.push(...result.problems);
   }
@@ -24022,23 +24113,23 @@ import { join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Skill } from "@opencode/plugin";
 var SKILLS = fileURLToPath(new URL("../skills/", import.meta.url));
-function invalid(file2, what) {
+function invalid2(file2, what) {
   return new Error(`SCHEMA_VIOLATION: ${file2} ${what}. Next step: fix the skill file, then reload the plugin.`);
 }
 function frontmatter(text3, file2) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text3);
-  if (match === null) throw invalid(file2, "has no frontmatter");
+  if (match === null) throw invalid2(file2, "has no frontmatter");
   let data;
   try {
     data = (0, import_yaml.parse)(match[1] ?? "");
   } catch (cause) {
     const message2 = cause instanceof Error ? cause.message.split("\n")[0] : String(cause);
-    throw invalid(file2, `has frontmatter that is not valid YAML: ${message2}`);
+    throw invalid2(file2, `has frontmatter that is not valid YAML: ${message2}`);
   }
-  if (typeof data !== "object" || data === null || Array.isArray(data)) throw invalid(file2, "has frontmatter that is not a mapping");
+  if (typeof data !== "object" || data === null || Array.isArray(data)) throw invalid2(file2, "has frontmatter that is not a mapping");
   const fields = data;
-  if (fields.name !== void 0 && typeof fields.name !== "string") throw invalid(file2, "has a frontmatter name that is not text");
-  if (fields.description !== void 0 && typeof fields.description !== "string") throw invalid(file2, "has a frontmatter description that is not text");
+  if (fields.name !== void 0 && typeof fields.name !== "string") throw invalid2(file2, "has a frontmatter name that is not text");
+  if (fields.description !== void 0 && typeof fields.description !== "string") throw invalid2(file2, "has a frontmatter description that is not text");
   return {
     name: fields.name,
     description: fields.description,
@@ -24050,26 +24141,26 @@ function readSkills(directory = SKILLS) {
   try {
     entries = readdirSync(directory, { withFileTypes: true });
   } catch {
-    throw invalid("skills/", "is missing");
+    throw invalid2("skills/", "is missing");
   }
   const names = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
-  if (names.length === 0) throw invalid("skills/", "holds no <name>/SKILL.md");
+  if (names.length === 0) throw invalid2("skills/", "holds no <name>/SKILL.md");
   return names.map((name) => {
     const file2 = `skills/${name}/SKILL.md`;
     let text3;
     try {
       text3 = readFileSync4(join2(directory, name, "SKILL.md"), "utf8");
     } catch {
-      throw invalid(file2, "is missing");
+      throw invalid2(file2, "is missing");
     }
     const parsed = frontmatter(text3, file2);
-    if (parsed.name === void 0 || parsed.name === "") throw invalid(file2, "has no frontmatter name");
-    if (parsed.name !== name) throw invalid(file2, `names "${parsed.name}", not its directory "${name}"`);
-    if (parsed.description === void 0 || parsed.description.trim() === "") throw invalid(file2, "has no frontmatter description");
+    if (parsed.name === void 0 || parsed.name === "") throw invalid2(file2, "has no frontmatter name");
+    if (parsed.name !== name) throw invalid2(file2, `names "${parsed.name}", not its directory "${name}"`);
+    if (parsed.description === void 0 || parsed.description.trim() === "") throw invalid2(file2, "has no frontmatter description");
     if (parsed.description.trim() === ">" || parsed.description.trim() === "|" || parsed.description.trim() === ">-" || parsed.description.trim() === "|-") {
-      throw invalid(file2, `has the frontmatter description "${parsed.description.trim()}", which is only a block marker; indent the text below it`);
+      throw invalid2(file2, `has the frontmatter description "${parsed.description.trim()}", which is only a block marker; indent the text below it`);
     }
-    if (parsed.content === "") throw invalid(file2, "has no content below its frontmatter");
+    if (parsed.content === "") throw invalid2(file2, "has no content below its frontmatter");
     return { id: name, name: parsed.name, description: parsed.description, path: join2(directory, name, "SKILL.md"), content: parsed.content };
   });
 }

@@ -81,10 +81,49 @@
         },
         "accounts": {
           "type": "object",
-          "description": "One empty profile per account alias; the vendor's MCP server holds each alias's sign-in.",
+          "description": "One profile per account alias; the vendor's MCP server holds each alias's sign-in. An alias may set oauth to name the redirect a proxy forwards.",
           "additionalProperties": {
             "type": "object",
+            "description": "One alias. Its only field is oauth; the sign-in chooses the workspace.",
+            "properties": {
+              "oauth": {
+                "type": "object",
+                "description": "The OAuth redirect this alias signs in with when a proxy forwards the callback to this machine. Leave it out and OpenCode uses its own loopback callback or Notion's client ID metadata document.",
+                "additionalProperties": false,
+                "properties": {
+                  "redirectUri": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The address the browser is redirected to: an https URL, or an http URL on localhost, 127.0.0.1 or [::1]."
+                  },
+                  "callbackPort": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535,
+                    "description": "The local port that address forwards to, from 1 to 65535. Set beside redirectUri."
+                  }
+                }
+              }
+            },
             "additionalProperties": false
+          }
+        },
+        "oauth": {
+          "type": "object",
+          "description": "The OAuth redirect a sign-in uses when a proxy forwards the callback to this machine. Leave it out and OpenCode uses its own loopback callback or Notion's client ID metadata document; NOTION_OAUTH_REDIRECT_URI and NOTION_OAUTH_CALLBACK_PORT fill both when it is absent.",
+          "additionalProperties": false,
+          "properties": {
+            "redirectUri": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The address the browser is redirected to: an https URL, or an http URL on localhost, 127.0.0.1 or [::1]."
+            },
+            "callbackPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "description": "The local port that address forwards to, from 1 to 65535. Set beside redirectUri."
+            }
           }
         },
         "allowUntestedHost": {
