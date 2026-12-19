@@ -1,7 +1,7 @@
 name: ci
 
 # The required check is the `ci` job below, and it fails closed. The `plugin` job calls the organisation's reusable
-# plugin CI at `master`, on OpenCode 2.5.1: it runs lint, typecheck, the committed bundle, the tests, plugin-kit's
+# plugin CI at `master`, on OpenCode 2.6.4: it runs lint, typecheck, the committed bundle, the tests, plugin-kit's
 # conformance and docs checks, the docs build, actionlint and the OpenCode install. The reusable does not run the pack
 # suite, so `pack` runs it as its own job. `docs` builds the site here as well, and `brand` runs the contract's
 # forbidden-name check, so the organisation's repository check sees both beside `ci`. `repo-check` calls the
@@ -31,7 +31,7 @@ jobs:
     with:
       runner: boxd-public
       install: true
-      opencode-version: "2.5.1"
+      opencode-version: "2.6.4"
 
   docs:
     name: docs

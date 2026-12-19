@@ -57,12 +57,12 @@ their workspace.
   server and sign-in, so an agent can reach two workspaces without one alias's credential reaching the other's tools.
 - **Not for:** a shared memory across sessions and services: the recall service in `memory`, through `memory-plugin`,
   owns that. It is not a Notion client of its own either; Notion's MCP server owns its tools, scope and sign-in.
-- **Publishes:** GitHub releases tagged `v<version>`, currently `v0.0.9`, with the packed tarball
+- **Publishes:** GitHub releases tagged `v<version>`, currently `v0.0.10`, with the packed tarball
   `we-the-rebel-alliance-notion-plugin-<version>.tgz` (the committed `dist/index.js`, its capability manifest at wire
-  version 1 and the tested host range `>=2.4.5 <2.6.0`), the `conformance.json` report from `plugin-kit check --json`
+  version 1 and the tested host range `>=2.5.1 <2.7.0`), the `conformance.json` report from `plugin-kit check --json`
   and `SHA256SUMS` for both. No npm package is published.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.8.0`, pinned by tag in `package.json` and by commit
-  `97fdf34a7deb0aebacf364b94174312a9ed41eff` in `package-lock.json`; OpenCode's plugin API `2.5.1`; and Notion's MCP
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.9.0`, pinned by tag in `package.json` and by commit
+  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a` in `package-lock.json`; OpenCode's plugin API `2.6.4`; and Notion's MCP
   server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves without a version to
   pin.
 - **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode. `deploy` does not run it.
@@ -81,18 +81,18 @@ their workspace.
 - **Nothing stored.** OpenCode holds the sign-in; the plugin keeps only an alias's owner and workspace name in memory.
 - **Untrusted by default.** Every page and probe answer carries `trust: "untrusted"`, and Notion's text never becomes an
   instruction or a status line.
-- **A tested host.** The plugin runs on OpenCode 2.5.1, and a release outside `>=2.4.5 <2.6.0` is refused with
+- **A tested host.** The plugin runs on OpenCode 2.6.4, and a release outside `>=2.5.1 <2.7.0` is refused with
   `HOST_UNTESTED`.
 
 ## 30-second start
 
-OpenCode `>=2.4.5 <2.6.0`, and a Notion account.
+OpenCode `>=2.5.1 <2.7.0`, and a Notion account.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.9
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.10
 ```
 
-The current release is `v0.0.9`; a later release pins its own tag. Start a new session, run `/connect`, choose **Notion**,
+The current release is `v0.0.10`; a later release pins its own tag. Start a new session, run `/connect`, choose **Notion**,
 and ask the agent to call the plugin's `status` tool. It reports each alias, its state and one next step.
 [Quick start](docs/getting-started/quickstart.md) reads a page and a page of edits.
 

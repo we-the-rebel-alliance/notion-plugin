@@ -267,7 +267,7 @@ describe("repository style", () => {
     expect(plugin.uses).toBe(REUSABLE("reusable-plugin-ci.yml"))
     expect(plugin.with?.runner).toBe("boxd-public")
     expect(plugin.with?.install).toBe(true)
-    expect(plugin.with?.["opencode-version"]).toBe("2.5.1")
+    expect(plugin.with?.["opencode-version"]).toBe("2.6.4")
 
     // The pack suite is the one step of the local gate the reusable does not run.
     const pack = job(workflow, "pack")
@@ -365,22 +365,22 @@ describe("repository style", () => {
       devDependencies?: Record<string, string>
       capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(pkg.version).toBe("0.0.9")
+    expect(pkg.version).toBe("0.0.10")
     expect(pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.0",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.9.0",
     )
     for (const name of ["@opencode/plugin", "@opencode/sdk", "@opencode/client"]) {
-      expect(pkg.devDependencies?.[name]).toBe("2.5.1")
+      expect(pkg.devDependencies?.[name]).toBe("2.6.4")
     }
-    expect(pkg.capabilities.plugin.host).toEqual({ opencode: ">=2.4.5 <2.6.0", tested: ["2.5.1"] })
+    expect(pkg.capabilities.plugin.host).toEqual({ opencode: ">=2.5.1 <2.7.0", tested: ["2.6.4", "2.5.1"] })
 
     const lock = JSON.parse(read("package-lock.json")) as {
       packages: Record<string, { version?: string; resolved?: string }>
     }
     const entry = lock.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
-    expect(entry?.version).toBe("0.8.0")
+    expect(entry?.version).toBe("0.9.0")
     expect(entry?.resolved).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#97fdf34a7deb0aebacf364b94174312a9ed41eff",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#d4a0d0db5b48e06d883555ab9fb39ba94e6c692a",
     )
   })
 

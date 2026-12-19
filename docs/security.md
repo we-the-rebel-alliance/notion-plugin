@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Fixes go into the newest release. Older releases are not patched. The plugin supports OpenCode `>=2.4.5 <2.6.0`,
-tested on 2.5.1.
+Fixes go into the newest release. Older releases are not patched. The plugin supports OpenCode `>=2.5.1 <2.7.0`,
+tested on 2.6.4.
 
 ## Reporting a vulnerability
 

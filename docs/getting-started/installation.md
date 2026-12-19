@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- OpenCode `>=2.4.5 <2.6.0`, tested on 2.5.1. Outside that range the plugin does not start unless `allowUntestedHost`
+- OpenCode `>=2.5.1 <2.7.0`, tested on 2.6.4. Outside that range the plugin does not start unless `allowUntestedHost`
   is set.
 - A Notion account with access to the pages you ask about.
 - A Notion workspace on the Business or Enterprise plan to read the page-edit feed: only those plans sort a search by
@@ -13,16 +13,16 @@
 Install from a release tag:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.9
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.10
 ```
 
-The current release is `v0.0.9`; a later release pins its own tag. Start a new OpenCode session after the install.
+The current release is `v0.0.10`; a later release pins its own tag. Start a new OpenCode session after the install.
 
 In `opencode.json`, the same entry is:
 
 ```json
 {
-  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.9"]
+  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.10"]
 }
 ```
 
@@ -32,7 +32,7 @@ Set options with the object form:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.9",
+      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.10",
       "options": { "access": "ask-changes", "accounts": { "work": {}, "personal": {} } }
     }
   ]
