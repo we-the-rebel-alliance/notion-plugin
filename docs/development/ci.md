@@ -8,7 +8,7 @@ the jobs the reusable does not run. The `ci` job is the one required check on `m
 
 | Job | What it does |
 |---|---|
-| `plugin` | Calls the reusable plugin CI at `master`, on `opencode-version: "2.5.1"`: lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the docs drift check, the docs build, actionlint and the OpenCode install. |
+| `plugin` | Calls the reusable plugin CI at `master`, on `opencode-version: "2.6.4"`: lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the docs drift check, the docs build, actionlint and the OpenCode install. |
 | `docs` | Installs the pinned docs tools and runs `mkdocs build --strict`, so the site is built by the caller too. |
 | `brand` | Runs `scripts/check-brand.sh`, which runs `plugin-kit forbidden`, the contract's list of product names a plugin may not carry. |
 | `pack` | Runs `npm run test:pack`, the pack suite the reusable does not run. |
