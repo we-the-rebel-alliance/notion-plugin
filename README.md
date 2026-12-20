@@ -61,11 +61,19 @@ their workspace.
   `we-the-rebel-alliance-notion-plugin-<version>.tgz` (the committed `dist/index.js`, its capability manifest at wire
   version 1 and the tested host range `>=2.5.1 <2.7.0`), the `conformance.json` report from `plugin-kit check --json`
   and `SHA256SUMS` for both. No npm package is published.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.9.0`, pinned by tag in `package.json` and by commit
-  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a` in `package-lock.json`; OpenCode's plugin API `2.6.4`; and Notion's MCP
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.10.0`, pinned by tag in `package.json` and by commit
+  `2b82d278d07186852382fba26b51f974f3529466` in `package-lock.json`; OpenCode's plugin API `2.6.4`; and Notion's MCP
   server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves without a version to
   pin.
 - **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode. `deploy` does not run it.
+
+### Connection display
+
+Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
+Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.10.0/docs/reference/presentation.md).
+The host chooses an available account method and verifies the selected account after approval.
+Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
 ## Highlights
 

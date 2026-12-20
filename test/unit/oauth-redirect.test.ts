@@ -6,6 +6,7 @@
  * `registerNotionAccounts`, so a change to either shows up here. A sign-in with no redirect keeps `scope: "default"`
  * and nothing else, which is what keeps Notion's client ID metadata document available.
  */
+import { readFileSync } from "node:fs"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { registerNotionAccounts } from "../../src/accounts.ts"
 import { manifest } from "../../src/manifest.ts"
@@ -224,4 +225,11 @@ describe("the OAuth redirect", () => {
       callbackPort: 9090,
     })
   })
+})
+
+test("the connection screen describes only the requested Notion scope", () => {
+  const file = new URL("../../presentation.v1.json", import.meta.url)
+  const { connection } = JSON.parse(readFileSync(file, "utf8"))
+  const scopes = (serverConfig() as { oauth: { scope: string } }).oauth.scope.split(" ")
+  expect(Object.keys(connection.scopeDescriptions).sort()).toEqual(scopes.sort())
 })
