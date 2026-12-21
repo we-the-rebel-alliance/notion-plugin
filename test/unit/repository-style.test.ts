@@ -160,7 +160,7 @@ describe("repository style", () => {
   test("the docs repeat the contract tag and commit the manifests pin", () => {
     const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> }
     const spec = pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? ""
-    const tag = /#(v\d+\.\d+\.\d+)$/.exec(spec)?.[1]
+    const tag = /#(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(spec)?.[1]
     expect(tag).toBeDefined()
     const lock = JSON.parse(read("package-lock.json")) as {
       packages: Record<string, { version?: string; resolved?: string }>
@@ -367,7 +367,7 @@ describe("repository style", () => {
     }
     expect(pkg.version).toBe("0.0.12")
     expect(pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.10.0",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta",
     )
     for (const name of ["@opencode/plugin", "@opencode/sdk", "@opencode/client"]) {
       expect(pkg.devDependencies?.[name]).toBe("2.6.4")
@@ -378,9 +378,9 @@ describe("repository style", () => {
       packages: Record<string, { version?: string; resolved?: string }>
     }
     const entry = lock.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
-    expect(entry?.version).toBe("0.10.0")
+    expect(entry?.version).toBe("0.0.0-beta")
     expect(entry?.resolved).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#2b82d278d07186852382fba26b51f974f3529466",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#06404083bb6a9f201e05c95410afefcbee0ca570",
     )
   })
 

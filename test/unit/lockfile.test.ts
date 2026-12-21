@@ -31,7 +31,7 @@ describe("the lockfile's plugin-contract", () => {
   test("resolves the manifest's release tag over git+https at a full commit", () => {
     const manifest = read("package.json") as Manifest
     const spec = manifest.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? ""
-    expect(spec).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+$/)
+    expect(spec).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
     const tag = spec.split("#")[1] ?? ""
     const lockfile = read("package-lock.json") as Lockfile
     expect(lockfile.packages[""]?.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(spec)
