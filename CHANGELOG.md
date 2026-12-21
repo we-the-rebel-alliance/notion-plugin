@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.0.12 (2026-12-21)
 
-Two high-value snapshot sources beside `notion.pages`, and eight typed preview-then-commit actions beside
-`notion.revoke`, all over the existing Notion MCP tool bridge:
+Wave 4 (`#62`) adds two high-value snapshot sources beside `notion.pages`, and eight typed preview-then-commit
+actions beside `notion.revoke`, all over the existing Notion MCP tool bridge:
 
 - **`notion.calendar`:** a `calendar` snapshot with `agenda` output, read by `calendar_agenda` through
   `notion-calendar-list-events`. It names its window with `from` and `to` (or a seven-day default from now) and answers
