@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Contract pin:** `@we-the-rebel-alliance/plugin-contract` moves from `v0.10.0` to `v0.0.0-beta`, over
+  `git+https://`, at commit `06404083bb6a9f201e05c95410afefcbee0ca570`, and `dist/index.js` and the NOTICE are
+  rebuilt from it. The prerelease tag is pinned by name, so the manifest, the lockfile and the release tests now
+  accept an optional prerelease suffix.
+
 ## 0.0.12 (2026-12-21)
 
 Wave 4 (`#62`) adds two high-value snapshot sources beside `notion.pages`, and eight typed preview-then-commit
