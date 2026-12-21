@@ -47,13 +47,24 @@ const SNIPPET_MAX = 2_000
 /** Every operation's old and new text together, so fifty of them still fit the register's 64 KB plan budget. */
 const UPDATES_TOTAL_MAX = 8_000
 /** An ISO date-time with a zone: whole seconds are required, and the offset needs the colon. */
-const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
-/** A whole-day date, as Notion writes a date-only value. */
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+const ISO_WITH_ZONE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-/** True when `value` is an ISO date-time with a zone that names a real instant. */
-const isIsoTime = (value: string): boolean => ISO_WITH_ZONE.test(value) && Number.isFinite(Date.parse(value))
+/** True when `value` is an ISO date-time with a zone that names a real calendar date and 00..23 clock instant. */
+function isIsoTime(value: string): boolean {
+  const m = ISO_WITH_ZONE.exec(value)
+  if (m === null) return false
+  const year = Number(m[1])
+  const month = Number(m[2])
+  const day = Number(m[3])
+  const hour = Number(m[4])
+  const minute = Number(m[5])
+  const second = Number(m[6])
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return false
+  if (m[8] !== undefined && (Number(m[8]) > 23 || Number(m[9]) > 59)) return false
+  const dt = new Date(Date.UTC(year, month - 1, day))
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day && Number.isFinite(Date.parse(value))
+}
 
 type Plain = Record<string, unknown>
 const plain = (value: unknown): value is Plain => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -416,7 +427,8 @@ const PAGE_UPDATE: ActionSpec = {
     if (held !== undefined && !plain(held)) throw inputInvalid("properties must be an object")
     const properties = held === undefined ? undefined : (held as Plain)
     const position = input["position"]
-    if (position !== undefined && position !== null && !plain(position)) throw inputInvalid("position must be an object")
+    if (position === null) throw inputInvalid("position must be an object, not null")
+    if (position !== undefined && !plain(position)) throw inputInvalid("position must be an object")
     const body = input["new_str"] === undefined || input["new_str"] === null ? undefined : requiredText(input, "new_str", CONTENT_MAX)
     const inserted = input["content"] === undefined || input["content"] === null ? undefined : requiredText(input, "content", CONTENT_MAX)
     const updates = objects(input, "content_updates", 50)
@@ -438,25 +450,33 @@ const PAGE_UPDATE: ActionSpec = {
     // Each command takes its own fields: the vendor refuses the others, so the preview refuses them first.
     if (command === "update_properties") {
       if (properties === undefined) throw inputInvalid("update_properties needs properties")
-      if (body !== undefined || inserted !== undefined || contentUpdates !== undefined || templateId !== undefined) {
-        throw inputInvalid("update_properties takes properties only; pass no new_str, content, content_updates or template_id")
+      if (body !== undefined || inserted !== undefined || contentUpdates !== undefined || templateId !== undefined || position !== undefined) {
+        throw inputInvalid("update_properties takes properties only; pass no new_str, content, content_updates, position or template_id")
       }
     }
     if (command === "replace_content") {
       if (body === undefined) throw inputInvalid("replace_content needs new_str")
-      if (inserted !== undefined || contentUpdates !== undefined || templateId !== undefined) throw inputInvalid("replace_content takes new_str only")
+      if (properties !== undefined || inserted !== undefined || contentUpdates !== undefined || templateId !== undefined || position !== undefined) {
+        throw inputInvalid("replace_content takes new_str only")
+      }
     }
     if (command === "update_content") {
       if (contentUpdates === undefined) throw inputInvalid("update_content needs content_updates")
-      if (body !== undefined || inserted !== undefined || templateId !== undefined) throw inputInvalid("update_content takes content_updates only; pass no content")
+      if (properties !== undefined || body !== undefined || inserted !== undefined || templateId !== undefined || position !== undefined) {
+        throw inputInvalid("update_content takes content_updates only; pass no content")
+      }
     }
     if (command === "insert_content") {
       if (inserted === undefined) throw inputInvalid("insert_content needs content")
-      if (body !== undefined || contentUpdates !== undefined || templateId !== undefined) throw inputInvalid("insert_content takes content only; pass no content_updates")
+      if (properties !== undefined || body !== undefined || contentUpdates !== undefined || templateId !== undefined) {
+        throw inputInvalid("insert_content takes content and optional position only; pass no content_updates")
+      }
     }
     if (command === "apply_template") {
       if (templateId === undefined) throw inputInvalid("apply_template needs template_id")
-      if (body !== undefined || inserted !== undefined || contentUpdates !== undefined) throw inputInvalid("apply_template takes template_id only")
+      if (properties !== undefined || body !== undefined || inserted !== undefined || contentUpdates !== undefined || position !== undefined) {
+        throw inputInvalid("apply_template takes template_id only")
+      }
     }
 
     const call = {
@@ -774,7 +794,7 @@ const CALENDAR_UPDATE: ActionSpec = {
       const start = text(entry, "startTime", 64)
       const end = text(entry, "endTime", 64)
       if ((start === undefined) !== (end === undefined)) throw inputInvalid(`updates[${index}] must pass both startTime and endTime, or neither`)
-      if (start !== undefined && end !== undefined && (!ISO_WITH_ZONE.test(start) || !ISO_WITH_ZONE.test(end) || Date.parse(end) <= Date.parse(start))) {
+      if (start !== undefined && end !== undefined && (!isIsoTime(start) || !isIsoTime(end) || Date.parse(end) <= Date.parse(start))) {
         throw inputInvalid(`updates[${index}] must be two ISO date-times with an offset, and end after it starts`)
       }
       const summary = text(entry, "summary", 500)

@@ -23617,9 +23617,22 @@ var EMAIL_MAX = ID_MAX - "mailto:".length;
 var CONTENT_MAX = 24e3;
 var SNIPPET_MAX = 2e3;
 var UPDATES_TOTAL_MAX = 8e3;
-var ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+var ISO_WITH_ZONE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-var isIsoTime = (value) => ISO_WITH_ZONE.test(value) && Number.isFinite(Date.parse(value));
+function isIsoTime(value) {
+  const m = ISO_WITH_ZONE.exec(value);
+  if (m === null) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return false;
+  if (m[8] !== void 0 && (Number(m[8]) > 23 || Number(m[9]) > 59)) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day && Number.isFinite(Date.parse(value));
+}
 var plain6 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function cut2(value, max) {
   const text4 = value.replace(/\s+/g, " ").trim();
@@ -23897,7 +23910,8 @@ var PAGE_UPDATE = {
     if (held !== void 0 && !plain6(held)) throw inputInvalid("properties must be an object");
     const properties = held === void 0 ? void 0 : held;
     const position = input["position"];
-    if (position !== void 0 && position !== null && !plain6(position)) throw inputInvalid("position must be an object");
+    if (position === null) throw inputInvalid("position must be an object, not null");
+    if (position !== void 0 && !plain6(position)) throw inputInvalid("position must be an object");
     const body = input["new_str"] === void 0 || input["new_str"] === null ? void 0 : requiredText(input, "new_str", CONTENT_MAX);
     const inserted = input["content"] === void 0 || input["content"] === null ? void 0 : requiredText(input, "content", CONTENT_MAX);
     const updates = objects(input, "content_updates", 50);
@@ -23917,25 +23931,33 @@ var PAGE_UPDATE = {
     });
     if (command === "update_properties") {
       if (properties === void 0) throw inputInvalid("update_properties needs properties");
-      if (body !== void 0 || inserted !== void 0 || contentUpdates !== void 0 || templateId !== void 0) {
-        throw inputInvalid("update_properties takes properties only; pass no new_str, content, content_updates or template_id");
+      if (body !== void 0 || inserted !== void 0 || contentUpdates !== void 0 || templateId !== void 0 || position !== void 0) {
+        throw inputInvalid("update_properties takes properties only; pass no new_str, content, content_updates, position or template_id");
       }
     }
     if (command === "replace_content") {
       if (body === void 0) throw inputInvalid("replace_content needs new_str");
-      if (inserted !== void 0 || contentUpdates !== void 0 || templateId !== void 0) throw inputInvalid("replace_content takes new_str only");
+      if (properties !== void 0 || inserted !== void 0 || contentUpdates !== void 0 || templateId !== void 0 || position !== void 0) {
+        throw inputInvalid("replace_content takes new_str only");
+      }
     }
     if (command === "update_content") {
       if (contentUpdates === void 0) throw inputInvalid("update_content needs content_updates");
-      if (body !== void 0 || inserted !== void 0 || templateId !== void 0) throw inputInvalid("update_content takes content_updates only; pass no content");
+      if (properties !== void 0 || body !== void 0 || inserted !== void 0 || templateId !== void 0 || position !== void 0) {
+        throw inputInvalid("update_content takes content_updates only; pass no content");
+      }
     }
     if (command === "insert_content") {
       if (inserted === void 0) throw inputInvalid("insert_content needs content");
-      if (body !== void 0 || contentUpdates !== void 0 || templateId !== void 0) throw inputInvalid("insert_content takes content only; pass no content_updates");
+      if (properties !== void 0 || body !== void 0 || contentUpdates !== void 0 || templateId !== void 0) {
+        throw inputInvalid("insert_content takes content and optional position only; pass no content_updates");
+      }
     }
     if (command === "apply_template") {
       if (templateId === void 0) throw inputInvalid("apply_template needs template_id");
-      if (body !== void 0 || inserted !== void 0 || contentUpdates !== void 0) throw inputInvalid("apply_template takes template_id only");
+      if (properties !== void 0 || body !== void 0 || inserted !== void 0 || contentUpdates !== void 0 || position !== void 0) {
+        throw inputInvalid("apply_template takes template_id only");
+      }
     }
     const call = {
       page_id: pageId,
@@ -24242,7 +24264,7 @@ var CALENDAR_UPDATE = {
       const start = text3(entry, "startTime", 64);
       const end = text3(entry, "endTime", 64);
       if (start === void 0 !== (end === void 0)) throw inputInvalid(`updates[${index}] must pass both startTime and endTime, or neither`);
-      if (start !== void 0 && end !== void 0 && (!ISO_WITH_ZONE.test(start) || !ISO_WITH_ZONE.test(end) || Date.parse(end) <= Date.parse(start))) {
+      if (start !== void 0 && end !== void 0 && (!isIsoTime(start) || !isIsoTime(end) || Date.parse(end) <= Date.parse(start))) {
         throw inputInvalid(`updates[${index}] must be two ISO date-times with an offset, and end after it starts`);
       }
       const summary2 = text3(entry, "summary", 500);
@@ -24484,11 +24506,29 @@ var INPUT = {
 };
 var DAY = 864e5;
 var DEFAULT_DAYS = 7;
-var ISO_WITH_ZONE2 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-var DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+var ISO_WITH_ZONE2 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+var DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 var URL_MAX = 2048;
-var isIsoTime2 = (value) => ISO_WITH_ZONE2.test(value) && Number.isFinite(Date.parse(value));
-var isDateOnly = (value) => DATE_ONLY.test(value) && Number.isFinite(Date.parse(value));
+function isCalendarDay(year, month, day) {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+function isIsoTime2(value) {
+  const m = ISO_WITH_ZONE2.exec(value);
+  if (m === null) return false;
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  if (m[8] !== void 0 && (Number(m[8]) > 23 || Number(m[9]) > 59)) return false;
+  return isCalendarDay(Number(m[1]), Number(m[2]), Number(m[3])) && Number.isFinite(Date.parse(value));
+}
+function isDateOnly(value) {
+  const m = DATE_ONLY.exec(value);
+  if (m === null) return false;
+  return isCalendarDay(Number(m[1]), Number(m[2]), Number(m[3]));
+}
 var record3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function cut3(text4, max) {
   const oneLine3 = text4.replace(/\s+/g, " ").trim();

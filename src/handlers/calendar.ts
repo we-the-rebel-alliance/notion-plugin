@@ -50,15 +50,34 @@ const INPUT: JsonSchema = {
 const DAY = 86_400_000
 const DEFAULT_DAYS = 7
 /** An ISO date-time with a zone: whole seconds are required, and the offset needs the colon. */
-const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+const ISO_WITH_ZONE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/
 /** The most characters a link may take: the contract's own bound on a URL. */
 const URL_MAX = 2_048
 
-/** True when `value` is an ISO date-time with a zone that names a real instant, not a date such as 2026-99-99. */
-const isIsoTime = (value: string): boolean => ISO_WITH_ZONE.test(value) && Number.isFinite(Date.parse(value))
-/** True when `value` is a whole-day date that names a real day. */
-const isDateOnly = (value: string): boolean => DATE_ONLY.test(value) && Number.isFinite(Date.parse(value))
+function isCalendarDay(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false
+  const dt = new Date(Date.UTC(year, month - 1, day))
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day
+}
+
+/** True when `value` is an ISO date-time with a zone that names a real calendar date and 00..23 clock instant. */
+function isIsoTime(value: string): boolean {
+  const m = ISO_WITH_ZONE.exec(value)
+  if (m === null) return false
+  const hour = Number(m[4])
+  const minute = Number(m[5])
+  const second = Number(m[6])
+  if (hour > 23 || minute > 59 || second > 59) return false
+  if (m[8] !== undefined && (Number(m[8]) > 23 || Number(m[9]) > 59)) return false
+  return isCalendarDay(Number(m[1]), Number(m[2]), Number(m[3])) && Number.isFinite(Date.parse(value))
+}
+/** True when `value` is a whole-day date that names a real calendar day without rollover. */
+function isDateOnly(value: string): boolean {
+  const m = DATE_ONLY.exec(value)
+  if (m === null) return false
+  return isCalendarDay(Number(m[1]), Number(m[2]), Number(m[3]))
+}
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
