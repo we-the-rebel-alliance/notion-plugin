@@ -41,12 +41,17 @@ project.
 - The conformance fixture is invented: two synthetic aliases, invented workspaces, pages and people, and no secret.
   `plugin-kit record` redacts any fixture it writes.
 
-## No plans or commits of the plugin's own
+## The plugin's own actions
 
-The plugin declares no action and no `plans`/`commits` method. Every write is one of Notion's pass-through MCP tools,
-which the vendor's server registers and OpenCode runs. The plugin has no preview to show and no commit to verify, and it
-never sees a write's progress. Its `access` rules still classify every pass-through tool (read, write, send, share,
-delete, export or admin), and `ask-changes` or `read-only` restricts them; the vendor and OpenCode own the call.
+The plugin declares eight actions beside `notion.revoke`, each a preview and a commit (contract §8). A preview writes
+nothing and calls Notion not at all; it answers the exact vendor call and the parties a change reaches, so a person
+confirms it before anything leaves the machine. A commit takes only the single-use `planId` and runs that one vendor
+tool through the alias's MCP server, so the account's sign-in and OpenCode's rules still apply, then tells every app
+with `changed`.
+
+Every other write is one of Notion's pass-through MCP tools, which the vendor's server registers and OpenCode runs. The
+plugin has no preview for those and never sees their progress. Its `access` rules still classify every pass-through
+tool (read, write, send, share, delete, export or admin), and `ask-changes` or `read-only` restricts them.
 
 ## The plan gate
 

@@ -6,6 +6,7 @@ import { refusalOf, register, type RegisterContext } from "@we-the-rebel-allianc
 import { accountsListHandler } from "../../src/handlers/accounts-list.ts"
 import { probeHandler } from "../../src/handlers/probe.ts"
 import { planRevokeHandler, revokeHandler } from "../../src/handlers/revoke.ts"
+import { actionHandlers } from "../../src/actions.ts"
 import { manifest, version } from "../../src/manifest.ts"
 import { identities } from "../../src/provider/identity.ts"
 import { createProvider } from "../../src/provider/notion.ts"
@@ -150,6 +151,9 @@ describe("probe", () => {
       events_list: { description: "events_list", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
       plan_revoke: plan,
       revoke,
+      calendar_agenda: { description: "calendar_agenda", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
+      databases_read: { description: "databases_read", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
+      ...actionHandlers(createProvider({ tool: createFakeTools({ workspaces: WORKSPACES }).tool, mcp: createFakeTools({ workspaces: WORKSPACES }).mcp, owned: () => true })),
     }
     const registration = await register(regCtx, manifest, table as never, { telemetry: { version } })
     try {

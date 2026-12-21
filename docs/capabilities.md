@@ -13,6 +13,24 @@ Every method, source, action and bus event the manifest declares.
 | `events_list` | read | optional | `notion-get-self`, `notion-search` |
 | `plan_revoke` | read | optional | none |
 | `revoke` | write | optional | none |
+| `plan_comment` | read | optional | none |
+| `commit_comment` | send | optional | `notion-create-comment` |
+| `plan_page_create` | read | optional | none |
+| `commit_page_create` | write | optional | `notion-create-pages` |
+| `plan_page_update` | read | optional | none |
+| `commit_page_update` | write | optional | `notion-update-page` |
+| `plan_page_delete` | read | optional | none |
+| `commit_page_delete` | delete | optional | `notion-delete-pages` |
+| `plan_meeting_note_create` | read | optional | none |
+| `commit_meeting_note_create` | write | optional | `notion-create-meeting-note` |
+| `plan_calendar_create` | read | optional | none |
+| `commit_calendar_create` | send | optional | `notion-calendar-create-events` |
+| `plan_calendar_update` | read | optional | none |
+| `commit_calendar_update` | send | optional | `notion-calendar-update-events` |
+| `plan_calendar_cancel` | read | optional | none |
+| `commit_calendar_cancel` | delete | optional | `notion-calendar-cancel-events` |
+| `calendar_agenda` | read | optional | `notion-calendar-list-events` |
+| `databases_read` | read | optional | `notion-query-data-sources`, `notion-search` |
 | `mcp:notion-ai-search` | read | none | none |
 | `mcp:notion-connector-search` | read | none | none |
 | `mcp:notion-calendar-cancel-events` | delete | none | none |
@@ -98,16 +116,26 @@ Every method, source, action and bus event the manifest declares.
 | Source | Kind | Reads or output | Method | Cost |
 |---|---|---|---|---|
 | `notion.pages` | events | `doc` | `events_list` | free |
+| `notion.calendar` | snapshot | `agenda` | `calendar_agenda` | free |
+| `notion.databases` | snapshot | `table` | `databases_read` | free |
 
 ### Actions
 
 | Action | Effect | Preview | Commit |
 |---|---|---|---|
 | `notion.revoke` | local | `plan_revoke` | `revoke` |
+| `notion.comment` | notify | `plan_comment` | `commit_comment` |
+| `notion.page-create` | notify | `plan_page_create` | `commit_page_create` |
+| `notion.page-update` | local | `plan_page_update` | `commit_page_update` |
+| `notion.page-delete` | irreversible | `plan_page_delete` | `commit_page_delete` |
+| `notion.meeting-note-create` | local | `plan_meeting_note_create` | `commit_meeting_note_create` |
+| `notion.calendar-create` | notify | `plan_calendar_create` | `commit_calendar_create` |
+| `notion.calendar-update` | notify | `plan_calendar_update` | `commit_calendar_update` |
+| `notion.calendar-cancel` | irreversible | `plan_calendar_cancel` | `commit_calendar_cancel` |
 
 ### Bus events
 
-`rpc.notion.account`
+`rpc.notion.changed`, `rpc.notion.account`
 <!-- /generated:capabilities -->
 
 ## Notes

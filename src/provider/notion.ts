@@ -62,10 +62,15 @@ export interface Identity {
   readonly workspace?: { readonly id: string; readonly label: string }
 }
 
-/** One alias's transport, as a handler uses it. Both reads go through the same MCP tool list. */
+/** One alias's transport, as a handler uses it. Every call goes through the same MCP tool list. */
 export interface NotionReader {
   identity(): Promise<Identity>
   search(request: SearchRequest): Promise<Searched>
+  /**
+   * One tool of the alias's server, by the vendor's own name, answered as its structured output or its JSON text. A
+   * preview never calls it; a commit does, with the input its plan recorded.
+   */
+  call(tool: string, input: Readonly<Record<string, unknown>>): Promise<unknown>
 }
 
 /** The provider a handler is built with. */
@@ -289,6 +294,9 @@ export function createProvider(options: ProviderOptions): NotionProvider {
         },
         async search(request) {
           return readSearch(await run(SEARCH_TOOL, request as unknown as Record<string, unknown>))
+        },
+        async call(tool, input) {
+          return run(tool, input as Record<string, unknown>)
         },
       }
     },

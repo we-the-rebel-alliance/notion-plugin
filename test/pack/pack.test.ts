@@ -82,7 +82,32 @@ describe("the packed plugin", () => {
       try {
         expect(runHost.failure).toBeUndefined()
         expect(runHost.definition?.id).toBe("notion")
-        expect(runHost.tools.map((tool) => tool.name).sort()).toEqual(["accounts_list", "events_list", "plan_revoke", "probe", "revoke", "status"])
+        expect(runHost.tools.map((tool) => tool.name).sort()).toEqual([
+          "accounts_list",
+          "calendar_agenda",
+          "commit_calendar_cancel",
+          "commit_calendar_create",
+          "commit_calendar_update",
+          "commit_comment",
+          "commit_meeting_note_create",
+          "commit_page_create",
+          "commit_page_delete",
+          "commit_page_update",
+          "databases_read",
+          "events_list",
+          "plan_calendar_cancel",
+          "plan_calendar_create",
+          "plan_calendar_update",
+          "plan_comment",
+          "plan_meeting_note_create",
+          "plan_page_create",
+          "plan_page_delete",
+          "plan_page_update",
+          "plan_revoke",
+          "probe",
+          "revoke",
+          "status",
+        ])
       } finally {
         await runHost.close()
       }
