@@ -31,6 +31,10 @@ const QUERY_ROWS = 100
 const MAX_COLUMNS = TABLE_LIMITS.columns - 2
 /** One cell's most characters: short enough that many rows still fit the answer's bytes. */
 const CELL = 512
+/** The contract's table column key: letters, digits, underscore and hyphen, 1 to 40 of them. */
+const COLUMN_KEY = 40
+/** A column's label, and the heading it shows, at most 40 characters: the contract's own bound. */
+const COLUMN_LABEL = 40
 
 const TABLE = outputValidator("table")?.jsonSchema()
 if (TABLE === undefined) throw new Error("the contract has no table output")
@@ -60,10 +64,7 @@ const INPUT: JsonSchema = {
   additionalProperties: false,
 }
 
-const DAY = 86_400_000
 const DEFAULT_LIMIT = 50
-/** One year back: wide enough that a listing is the workspace's databases, not only this week's. */
-const LISTING_DAYS = 365
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -134,33 +135,77 @@ function propertiesOf(row: Record<string, unknown>): Record<string, unknown> {
 }
 
 /**
- * The table: the id and URL first, then each property's own column in first-seen order, up to the column budget. Rows
- * are added one at a time until the next would pass `ROW_BUDGET`, and the table says it was truncated when a row was
- * dropped or when the vendor answered the whole limit it was asked for.
+ * A property name as a table column key: every run outside the contract's set becomes one underscore, the result is
+ * cut to the key's budget, and an empty or leading-punctuation name falls back to `field`. So "Due Date",
+ * "date:Due:start" and "userDefined:url" each become a key the contract's table accepts.
+ */
+function keyOf(name: string): string {
+  const slug = name
+    .replace(/[^A-Za-z0-9_-]+/g, "_")
+    .replace(/^[_-]+|[_-]+$/g, "")
+    .slice(0, COLUMN_KEY)
+  return slug === "" ? "field" : slug
+}
+
+/** The first key not yet taken: `status`, then `status_2`, `status_3`, so two properties never share a column. */
+function uniqueKey(wanted: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(wanted)) return wanted
+  for (let suffix = 2; ; suffix++) {
+    const room = COLUMN_KEY - String(suffix).length - 1
+    const candidate = `${wanted.slice(0, room)}_${suffix}`
+    if (!taken.has(candidate)) return candidate
+  }
+}
+
+/** The Notion id at the end of a page URL, so a row with no id still carries one. */
+function idOfUrl(url: string): string {
+  try {
+    const path = new URL(url).pathname.replace(/\/$/, "")
+    return path.slice(path.lastIndexOf("/") + 1)
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * The table: the id and URL first, then each property's own column in first-seen order, up to the column budget. Each
+ * property name becomes a key the contract's table accepts, cut to 40 characters and made unique, and its label is the
+ * same name cut to the label's 40. Rows are added one at a time until the next would pass `ROW_BUDGET`, and the table
+ * says it was truncated when a row was dropped or when the vendor answered the whole limit it was asked for.
  */
 function tableOf(rows: readonly Record<string, unknown>[], limit: number): { data: Output<"table"> } {
   const named: string[] = []
   for (const row of rows) {
-    for (const key of Object.keys(propertiesOf(row))) {
-      if (key === "id" || key === "url" || named.includes(key)) continue
+    for (const name of Object.keys(propertiesOf(row))) {
+      if (name === "id" || name === "url" || named.includes(name)) continue
       if (named.length >= MAX_COLUMNS) break
-      named.push(key)
+      named.push(name)
     }
+  }
+  // The slug of each property, made unique against the ids and every slug before it, so the row key is the column key.
+  const taken = new Set<string>(["id", "url"])
+  const keys = new Map<string, string>()
+  for (const name of named) {
+    const key = uniqueKey(keyOf(name), taken)
+    taken.add(key)
+    keys.set(name, key)
   }
   const columns: Column[] = [
     { key: "id", label: "Id" },
     { key: "url", label: "Url" },
-    ...named.map((key) => ({ key, label: cut(key, 60) })),
+    ...[...keys].map(([name, key]) => ({ key, label: cut(name, COLUMN_LABEL) })),
   ]
   const kept: Output<"table">["rows"] = []
   let bytes = 2 * 1_024
   let truncated = rows.length >= limit
   for (const row of rows.slice(0, Math.min(limit, MAX_ROWS))) {
     const properties = propertiesOf(row)
-    const id = typeof row["id"] === "string" ? row["id"] : typeof row["pageId"] === "string" ? row["pageId"] : ""
     const url = typeof row["url"] === "string" ? row["url"] : ""
+    const held = typeof row["id"] === "string" ? row["id"] : typeof row["pageId"] === "string" ? row["pageId"] : ""
+    // A row the vendor answers without an id still has one at the end of its URL.
+    const id = held !== "" ? held : idOfUrl(url)
     const entry: Record<string, Cell> = { id: cut(id, 128), url: cut(url, 2_048) }
-    for (const key of named) entry[key] = cellOf(properties[key])
+    for (const [name, key] of keys) entry[key] = cellOf(properties[name])
     const size = Buffer.byteLength(JSON.stringify(entry))
     if (bytes + size > ROW_BUDGET) {
       truncated = true
@@ -209,15 +254,11 @@ export function databasesReadHandler(provider: { reader: (alias: string, call: M
       const reader = provider.reader(call.account, call)
       let rows: readonly Record<string, unknown>[]
       if (database === undefined) {
-        const searched = await reader.search({
-          query: "",
-          sort: "last_edited",
-          filters: { last_edited_date_range: { start_date: new Date(at - LISTING_DAYS * DAY).toISOString().slice(0, 10) } },
-          page_size: 50,
-          max_highlight_length: 0,
-        })
+        // No sort and no date filter: both need a Business or Enterprise plan, and a listing must answer on every plan.
+        const searched = await reader.search({ query: "", filters: {}, page_size: 50, max_highlight_length: 0 })
         rows = searched.items
           .filter((item) => item.type === "database")
+          .sort((left, right) => right.t - left.t)
           .map((item) => ({ id: item.id, title: item.title, type: item.type, edited: new Date(item.t).toISOString(), url: item.url ?? "" }))
       } else {
         const answer = await reader.call(QUERY_OPERATION, { data: { mode: "rows", data_source_url: database, limit } })

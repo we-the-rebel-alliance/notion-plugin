@@ -38,8 +38,22 @@ const PARTY_MAX = 20
 const CHANGE_MAX = 500
 const CHANGES_MAX = 20
 const ID_MAX = 320
-const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/
+/** The longest an address may be, so `mailto:` and the address stay inside a party's 320-character id. */
+const EMAIL_MAX = ID_MAX - "mailto:".length
+/** The most characters a page body may take, so a plan carrying one stays inside the register's 64 KB plan budget. */
+const CONTENT_MAX = 24_000
+/** One search-and-replace operation's longest old and new text. */
+const SNIPPET_MAX = 2_000
+/** Every operation's old and new text together, so fifty of them still fit the register's 64 KB plan budget. */
+const UPDATES_TOTAL_MAX = 8_000
+/** An ISO date-time with a zone: whole seconds are required, and the offset needs the colon. */
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
+/** A whole-day date, as Notion writes a date-only value. */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** True when `value` is an ISO date-time with a zone that names a real instant. */
+const isIsoTime = (value: string): boolean => ISO_WITH_ZONE.test(value) && Number.isFinite(Date.parse(value))
 
 type Plain = Record<string, unknown>
 const plain = (value: unknown): value is Plain => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -83,7 +97,7 @@ function requiredText(input: Plain, key: string, max = 2_048): string {
 /** An ISO date-time with a zone, as Notion's calendar tools take it. */
 function isoTime(input: Plain, key: string): string {
   const value = requiredText(input, key, 64)
-  if (!ISO_WITH_ZONE.test(value) || !Number.isFinite(Date.parse(value))) throw inputInvalid(`${key} must be an ISO date-time with an offset`)
+  if (!isIsoTime(value)) throw inputInvalid(`${key} must be an ISO date-time with an offset`)
   return value
 }
 
@@ -132,6 +146,8 @@ export interface ActionSpec {
   readonly reversible?: boolean
   readonly commitClass: MethodItem["class"]
   readonly capability: string
+  /** Further sources a commit changes beside `capability`, such as the databases a page write reaches. */
+  readonly alsoCapabilities?: readonly string[]
   readonly tool: string
   readonly preview: string
   readonly commit: string
@@ -176,7 +192,12 @@ function view(action: ActionSpec, account: string, summary: string, input: Plain
 const pageParty = (id: string): Party => ({ id: `notion-page:${cut(id, 300)}`, label: "Everyone who can see the page" })
 const calendarParty = (accountId: string, calendarId: string): Party => ({ id: `notion-calendar:${cut(accountId, 150)}/${cut(calendarId, 150)}`, label: "Everyone who can see the calendar" })
 const eventParty = (eventId: string): Party => ({ id: `notion-event:${cut(eventId, 300)}`, label: "Everyone invited to the event" })
-const personParty = (email: string, displayName: string | undefined): Party => ({ id: `mailto:${email}`, label: cut(displayName ?? email, 200) })
+
+/** One invited person: the address is already at most {@link EMAIL_MAX}, so `mailto:` and the id stay inside 320. */
+function personParty(email: string, displayName: string | undefined): Party {
+  const address = email.slice(0, EMAIL_MAX)
+  return { id: `mailto:${address}`.slice(0, ID_MAX), label: cut(displayName ?? address, 200) }
+}
 
 /** A calendar id pair, as Notion's calendar tools take it. */
 function calendarOf(entry: Plain): Plain {
@@ -185,8 +206,8 @@ function calendarOf(entry: Plain): Plain {
 
 /** An attendee, as Notion's calendar tools take it. */
 function attendeeOf(entry: Plain, index: number): Plain {
-  const email = text(entry, "email", ID_MAX)
-  if (email === undefined || !EMAIL.test(email)) throw inputInvalid(`attendees[${index}].email must be an address`)
+  const email = text(entry, "email", EMAIL_MAX)
+  if (email === undefined || !EMAIL.test(email)) throw inputInvalid(`attendees[${index}].email must be an address of at most ${EMAIL_MAX} characters`)
   const displayName = text(entry, "displayName", 200)
   const optional = flag(entry, "isOptional")
   return { email, ...(displayName === undefined ? {} : { displayName }), ...(optional === undefined ? {} : { isOptional: optional }) }
@@ -278,6 +299,7 @@ const PAGE_CREATE: ActionSpec = {
   reversible: true,
   commitClass: "write",
   capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
   tool: PAGE_CREATE_TOOL,
   preview: "plan_page_create",
   commit: "commit_page_create",
@@ -299,7 +321,7 @@ const PAGE_CREATE: ActionSpec = {
       },
       creation_mode: { type: "string", enum: ["draft"], title: "Creation mode", description: "draft creates a private page at the workspace level; it cannot be combined with parent." },
       properties: { type: "object", additionalProperties: true, title: "Properties", description: "A database parent's property values, by the names that parent uses. A page parent takes only title, which is set from the title field." },
-      content: { type: "string", maxLength: 100_000, title: "Content", description: "The page's body in Notion Markdown." },
+      content: { type: "string", maxLength: CONTENT_MAX, title: "Content", description: "The page's body in Notion Markdown." },
     },
     ["title"],
     "Create a page",
@@ -312,7 +334,7 @@ const PAGE_CREATE: ActionSpec = {
     if (mode !== undefined && mode !== "draft") throw inputInvalid('creation_mode takes only "draft"')
     if (parent !== undefined && mode !== undefined) throw inputInvalid("pass parent or creation_mode draft, not both")
     if (parent === undefined && mode === undefined) throw inputInvalid("pass a parent, or creation_mode draft for a private page")
-    const content = text(input, "content", 100_000)
+    const content = text(input, "content", CONTENT_MAX)
     const declared = input["properties"]
     if (declared !== undefined && declared !== null && !plain(declared)) throw inputInvalid("properties must be an object")
     const properties = declared === undefined || declared === null ? { title } : { title, ...(declared as Plain) }
@@ -336,11 +358,7 @@ const PAGE_CREATE: ActionSpec = {
 const UPDATE_COMMANDS = ["update_properties", "update_content", "insert_content", "replace_content", "apply_template"] as const
 type UpdateCommand = (typeof UPDATE_COMMANDS)[number]
 
-/** The properties a command needs, and the ones that require content. */
-const NEEDS_PROPERTIES: readonly UpdateCommand[] = ["update_properties"]
-const NEEDS_CONTENT: readonly UpdateCommand[] = ["update_content", "insert_content", "replace_content"]
-
-/** `notion.page-update`: one page, one update command. */
+/** `notion.page-update`: one page, one update command, each with the fields the vendor requires. */
 const PAGE_UPDATE: ActionSpec = {
   id: "notion.page-update",
   title: "Update a page",
@@ -349,6 +367,7 @@ const PAGE_UPDATE: ActionSpec = {
   reversible: true,
   commitClass: "write",
   capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
   tool: PAGE_UPDATE_TOOL,
   preview: "plan_page_update",
   commit: "commit_page_update",
@@ -356,26 +375,33 @@ const PAGE_UPDATE: ActionSpec = {
   input: inputWithAccount(
     {
       page_id: { type: "string", minLength: 1, maxLength: 2_048, title: "Page", description: "The page's id, with or without dashes, or its Notion URL." },
-      command: { type: "string", enum: [...UPDATE_COMMANDS], title: "Command", description: "update_properties changes property values; update_content, insert_content and replace_content change the body; apply_template applies a template." },
-      properties: { type: "object", additionalProperties: true, title: "Properties", description: "The properties to set, by the exact names the page or its data source uses." },
-      content: { type: "string", maxLength: 100_000, title: "Content", description: "The Notion Markdown the command applies." },
+      command: {
+        type: "string",
+        enum: [...UPDATE_COMMANDS],
+        title: "Command",
+        description: "update_properties changes property values; update_content finds and replaces text; insert_content adds blocks; replace_content replaces the whole body; apply_template applies a template.",
+      },
+      properties: { type: "object", additionalProperties: true, title: "Properties", description: "For update_properties: the properties to set, by the exact names the page or its data source uses." },
+      new_str: { type: "string", minLength: 1, maxLength: CONTENT_MAX, title: "New content", description: "For replace_content: the new body, which replaces the whole page." },
+      content: { type: "string", maxLength: CONTENT_MAX, title: "Content", description: "For insert_content: the Notion Markdown blocks to insert." },
       content_updates: {
         type: "array",
         maxItems: 50,
         title: "Content updates",
-        description: "For insert_content and replace_content: each exact old text and what replaces it.",
+        description: "For update_content: each exact old text and what replaces it, applied in order, at most 8000 characters together.",
         items: {
           type: "object",
           properties: {
-            old_str: { type: "string", minLength: 1, maxLength: 20_000, title: "Old text" },
-            new_str: { type: "string", maxLength: 20_000, title: "New text" },
+            old_str: { type: "string", minLength: 1, maxLength: SNIPPET_MAX, title: "Old text", description: "The exact text to find, with its whitespace and indentation kept." },
+            new_str: { type: "string", maxLength: SNIPPET_MAX, title: "New text" },
             replace_all_matches: { type: "boolean", title: "Replace every match" },
           },
-          required: ["old_str"],
+          required: ["old_str", "new_str"],
           additionalProperties: false,
         },
       },
-      position: { type: "object", additionalProperties: true, title: "Position", description: "Where inserted content goes, such as { type: \"start\" }." },
+      position: { type: "object", additionalProperties: true, title: "Position", description: "For insert_content: where the blocks go, such as { type: \"start\" }." },
+      template_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Template", description: "For apply_template: the page id to use as a template." },
     },
     ["page_id", "command"],
     "Update a page",
@@ -385,28 +411,63 @@ const PAGE_UPDATE: ActionSpec = {
     const pageId = requiredText(input, "page_id")
     const command = requiredText(input, "command", 64) as UpdateCommand
     if (!(UPDATE_COMMANDS as readonly string[]).includes(command)) throw inputInvalid(`command must be one of ${UPDATE_COMMANDS.join(", ")}`)
-    const properties = input["properties"]
-    if (properties !== undefined && properties !== null && !plain(properties)) throw inputInvalid("properties must be an object")
-    const content = input["content"] === undefined || input["content"] === null ? undefined : requiredText(input, "content", 100_000)
-    const updates = objects(input, "content_updates", 50)
+    const held = input["properties"]
+    if (held === null) throw inputInvalid("properties must be an object, not null")
+    if (held !== undefined && !plain(held)) throw inputInvalid("properties must be an object")
+    const properties = held === undefined ? undefined : (held as Plain)
     const position = input["position"]
     if (position !== undefined && position !== null && !plain(position)) throw inputInvalid("position must be an object")
-    if (NEEDS_PROPERTIES.includes(command) && properties === undefined) throw inputInvalid(`${command} needs properties`)
-    if (NEEDS_CONTENT.includes(command) && content === undefined && updates === undefined) throw inputInvalid(`${command} needs content or content_updates`)
+    const body = input["new_str"] === undefined || input["new_str"] === null ? undefined : requiredText(input, "new_str", CONTENT_MAX)
+    const inserted = input["content"] === undefined || input["content"] === null ? undefined : requiredText(input, "content", CONTENT_MAX)
+    const updates = objects(input, "content_updates", 50)
+    const templateId = text(input, "template_id", ID_MAX)
+    let total = 0
     const contentUpdates = updates?.map((entry, index) => {
-      const oldStr = requiredText(entry, "old_str", 20_000)
-      const newStr = entry["new_str"] === undefined ? "" : entry["new_str"]
-      if (typeof newStr !== "string" || newStr.length > 20_000) throw inputInvalid(`content_updates[${index}].new_str must be a string of at most 20000 characters`)
+      const oldStr = entry["old_str"]
+      if (typeof oldStr !== "string" || oldStr.length === 0 || oldStr.length > SNIPPET_MAX) {
+        throw inputInvalid(`content_updates[${index}].old_str must be 1 to ${SNIPPET_MAX} characters of exact page text`)
+      }
+      const newStr = entry["new_str"]
+      if (typeof newStr !== "string" || newStr.length > SNIPPET_MAX) throw inputInvalid(`content_updates[${index}].new_str must be a string of at most ${SNIPPET_MAX} characters`)
       const all = flag(entry, "replace_all_matches")
+      total += oldStr.length + newStr.length
+      if (total > UPDATES_TOTAL_MAX) throw inputInvalid(`content_updates may hold at most ${UPDATES_TOTAL_MAX} characters of old and new text together, so the plan fits its budget`)
       return { old_str: oldStr, new_str: newStr, ...(all === undefined ? {} : { replace_all_matches: all }) }
     })
+
+    // Each command takes its own fields: the vendor refuses the others, so the preview refuses them first.
+    if (command === "update_properties") {
+      if (properties === undefined) throw inputInvalid("update_properties needs properties")
+      if (body !== undefined || inserted !== undefined || contentUpdates !== undefined || templateId !== undefined) {
+        throw inputInvalid("update_properties takes properties only; pass no new_str, content, content_updates or template_id")
+      }
+    }
+    if (command === "replace_content") {
+      if (body === undefined) throw inputInvalid("replace_content needs new_str")
+      if (inserted !== undefined || contentUpdates !== undefined || templateId !== undefined) throw inputInvalid("replace_content takes new_str only")
+    }
+    if (command === "update_content") {
+      if (contentUpdates === undefined) throw inputInvalid("update_content needs content_updates")
+      if (body !== undefined || inserted !== undefined || templateId !== undefined) throw inputInvalid("update_content takes content_updates only; pass no content")
+    }
+    if (command === "insert_content") {
+      if (inserted === undefined) throw inputInvalid("insert_content needs content")
+      if (body !== undefined || contentUpdates !== undefined || templateId !== undefined) throw inputInvalid("insert_content takes content only; pass no content_updates")
+    }
+    if (command === "apply_template") {
+      if (templateId === undefined) throw inputInvalid("apply_template needs template_id")
+      if (body !== undefined || inserted !== undefined || contentUpdates !== undefined) throw inputInvalid("apply_template takes template_id only")
+    }
+
     const call = {
       page_id: pageId,
       command,
       ...(properties === undefined ? {} : { properties }),
-      ...(content === undefined ? {} : { content }),
+      ...(body === undefined ? {} : { new_str: body }),
+      ...(inserted === undefined ? {} : { content: inserted }),
       ...(contentUpdates === undefined ? {} : { content_updates: contentUpdates }),
       ...(position === undefined ? {} : { position }),
+      ...(templateId === undefined ? {} : { template_id: templateId }),
     }
     const summary = `Run ${command} on the page ${pageId} as the account's own Notion user.`
     return {
@@ -428,6 +489,7 @@ const PAGE_DELETE: ActionSpec = {
   reversible: true,
   commitClass: "delete",
   capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
   tool: PAGE_DELETE_TOOL,
   preview: "plan_page_delete",
   commit: "commit_page_delete",
@@ -475,6 +537,7 @@ const MEETING_NOTE: ActionSpec = {
   reversible: true,
   commitClass: "write",
   capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
   tool: MEETING_NOTE_TOOL,
   preview: "plan_meeting_note_create",
   commit: "commit_meeting_note_create",
@@ -482,7 +545,7 @@ const MEETING_NOTE: ActionSpec = {
   input: inputWithAccount(
     {
       title: { type: "string", minLength: 1, maxLength: 500, title: "Title", description: "The meeting note's title." },
-      content: { type: "string", maxLength: 100_000, title: "Notes", description: "The meeting's notes in Notion Markdown." },
+      content: { type: "string", maxLength: CONTENT_MAX, title: "Notes", description: "The meeting's notes in Notion Markdown." },
       parent: {
         type: "object",
         title: "Parent",
@@ -513,7 +576,7 @@ const MEETING_NOTE: ActionSpec = {
   output: COMMIT_OUTPUT,
   plan(input, account) {
     const title = requiredText(input, "title", 500)
-    const content = text(input, "content", 100_000)
+    const content = text(input, "content", CONTENT_MAX)
     const held = input["parent"]
     if (held !== undefined && held !== null && !plain(held)) throw inputInvalid("parent must be an object")
     const parent = held === undefined || held === null ? undefined : (held as Plain)
@@ -611,7 +674,8 @@ const CALENDAR_CREATE: ActionSpec = {
   output: COMMIT_OUTPUT,
   plan(input, account) {
     const timeZone = requiredText(input, "time_zone", 64)
-    const entries = objects(input, "events", 20) ?? []
+    const entries = objects(input, "events", 20)
+    if (entries === undefined) throw inputInvalid("events must hold at least one event")
     const reaches: Party[] = []
     const events = entries.map((entry, index) => {
       const summary = requiredText(entry, "summary", 500)
@@ -626,7 +690,7 @@ const CALENDAR_CREATE: ActionSpec = {
       if (attendees !== undefined) reaches.push(...attendees.reaches)
       return {
         summary,
-        period: { start: { dateTime: start, timeZone }, end: { dateTime: end, timeZone } },
+        period: { type: "DATE_TIME", start: { dateTime: start, timeZone }, end: { dateTime: end, timeZone } },
         ...(description === undefined ? {} : { description }),
         ...(location === undefined ? {} : { location }),
         ...(attendees === undefined ? {} : { attendees: attendees.call }),
@@ -694,7 +758,8 @@ const CALENDAR_UPDATE: ActionSpec = {
   output: COMMIT_OUTPUT,
   plan(input, account) {
     const timeZone = requiredText(input, "time_zone", 64)
-    const entries = objects(input, "updates", 20) ?? []
+    const entries = objects(input, "updates", 20)
+    if (entries === undefined) throw inputInvalid("updates must hold at least one update")
     const reaches: Party[] = []
     const updates = entries.map((entry, index) => {
       const calendar = calendarOf(entry)
@@ -721,20 +786,19 @@ const CALENDAR_UPDATE: ActionSpec = {
         ...(summary === undefined ? {} : { summary }),
         ...(description === undefined ? {} : { description }),
         ...(location === undefined ? {} : { location }),
-        ...(start === undefined || end === undefined ? {} : { period: { start: { dateTime: start, timeZone }, end: { dateTime: end, timeZone } } }),
+        ...(start === undefined || end === undefined ? {} : { period: { type: "DATE_TIME", start: { dateTime: start, timeZone }, end: { dateTime: end, timeZone } } }),
         ...(attendees === undefined ? {} : { attendees: attendees.call }),
       }
       if (status === undefined && Object.keys(update).length === 0) throw inputInvalid(`updates[${index}] changes nothing: pass responseStatus, or a field to change`)
       return {
-        calendar,
-        eventId,
-        ...(eventSummary === undefined ? {} : { eventSummary }),
-        updateType: status === undefined ? "update" : "rsvp",
+        // The vendor nests the event it changes under `event`, and names the type in capitals.
+        event: { calendar, eventId, ...(eventSummary === undefined ? {} : { eventSummary }) },
+        updateType: status === undefined ? "UPDATE" : "RSVP",
         ...(status === undefined ? { update } : { rsvp: { responseStatus: status, ...(comment === undefined ? {} : { comment }) } }),
       }
     })
     const call = { timeZone, updates }
-    const summary = `Change ${updates.length === 1 ? "one event" : `${updates.length} events`} on the Notion calendars: ${cut(updates.map((entry) => String(entry["eventId"])).join(", "), 300)}.`
+    const summary = `Change ${updates.length === 1 ? "one event" : `${updates.length} events`} on the Notion calendars: ${cut(updates.map((entry) => String((entry["event"] as Plain)["eventId"])).join(", "), 300)}.`
     return {
       tool: CALENDAR_UPDATE_TOOL,
       input: call,
@@ -784,7 +848,8 @@ const CALENDAR_CANCEL: ActionSpec = {
   ),
   output: COMMIT_OUTPUT,
   plan(input, account) {
-    const entries = objects(input, "events", 20) ?? []
+    const entries = objects(input, "events", 20)
+    if (entries === undefined) throw inputInvalid("events must hold at least one event")
     const events = entries.map((entry) => {
       const eventSummary = text(entry, "eventSummary", 500)
       return { calendar: calendarOf(entry), eventId: requiredText(entry, "eventId", ID_MAX), ...(eventSummary === undefined ? {} : { eventSummary }) }
@@ -886,7 +951,10 @@ export function commitHandler(provider: NotionProvider, action: ActionSpec): Met
       const stored = storedCall(action, call.plan, call.account)
       const reader: NotionReader = provider.reader(call.account, call)
       const answer = bounded(await reader.call(stored.tool, stored.input))
-      await call.bus.emit("changed", { capability: action.capability, account: call.account, reason: action.commit.replace(/^commit_/, "") })
+      const reason = action.commit.replace(/^commit_/, "")
+      for (const capability of [action.capability, ...(action.alsoCapabilities ?? [])]) {
+        await call.bus.emit("changed", { capability, account: call.account, reason })
+      }
       return { account: call.account, action: action.id, ok: true, tool: stored.tool, ...(answer === undefined ? {} : { answer }) }
     },
   }

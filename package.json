@@ -915,7 +915,7 @@
             },
             "content": {
               "type": "string",
-              "maxLength": 100000,
+              "maxLength": 24000,
               "title": "Content",
               "description": "The page's body in Notion Markdown."
             }
@@ -1002,37 +1002,45 @@
                 "apply_template"
               ],
               "title": "Command",
-              "description": "update_properties changes property values; update_content, insert_content and replace_content change the body; apply_template applies a template."
+              "description": "update_properties changes property values; update_content finds and replaces text; insert_content adds blocks; replace_content replaces the whole body; apply_template applies a template."
             },
             "properties": {
               "type": "object",
               "additionalProperties": true,
               "title": "Properties",
-              "description": "The properties to set, by the exact names the page or its data source uses."
+              "description": "For update_properties: the properties to set, by the exact names the page or its data source uses."
+            },
+            "new_str": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 24000,
+              "title": "New content",
+              "description": "For replace_content: the new body, which replaces the whole page."
             },
             "content": {
               "type": "string",
-              "maxLength": 100000,
+              "maxLength": 24000,
               "title": "Content",
-              "description": "The Notion Markdown the command applies."
+              "description": "For insert_content: the Notion Markdown blocks to insert."
             },
             "content_updates": {
               "type": "array",
               "maxItems": 50,
               "title": "Content updates",
-              "description": "For insert_content and replace_content: each exact old text and what replaces it.",
+              "description": "For update_content: each exact old text and what replaces it, applied in order, at most 8000 characters together.",
               "items": {
                 "type": "object",
                 "properties": {
                   "old_str": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 20000,
-                    "title": "Old text"
+                    "maxLength": 2000,
+                    "title": "Old text",
+                    "description": "The exact text to find, with its whitespace and indentation kept."
                   },
                   "new_str": {
                     "type": "string",
-                    "maxLength": 20000,
+                    "maxLength": 2000,
                     "title": "New text"
                   },
                   "replace_all_matches": {
@@ -1041,7 +1049,8 @@
                   }
                 },
                 "required": [
-                  "old_str"
+                  "old_str",
+                  "new_str"
                 ],
                 "additionalProperties": false
               }
@@ -1050,7 +1059,14 @@
               "type": "object",
               "additionalProperties": true,
               "title": "Position",
-              "description": "Where inserted content goes, such as { type: \"start\" }."
+              "description": "For insert_content: where the blocks go, such as { type: \"start\" }."
+            },
+            "template_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "title": "Template",
+              "description": "For apply_template: the page id to use as a template."
             }
           },
           "required": [
@@ -1206,7 +1222,7 @@
             },
             "content": {
               "type": "string",
-              "maxLength": 100000,
+              "maxLength": 24000,
               "title": "Notes",
               "description": "The meeting's notes in Notion Markdown."
             },

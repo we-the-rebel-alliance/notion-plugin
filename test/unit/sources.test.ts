@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
 import { sourceCategoryOf } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { outputValidator } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { manifest } from "../../src/manifest.ts"
 import { MAX_BYTES, OPERATION, SOURCE, calendarAgendaHandler } from "../../src/handlers/calendar.ts"
 import { MAX_BYTES as DATABASES_MAX_BYTES, OPERATIONS, SOURCE as DATABASES_SOURCE, databasesReadHandler } from "../../src/handlers/databases.ts"
@@ -148,6 +149,58 @@ describe("calendar_agenda", () => {
     await expect(handler.run({}, methodCall("work"))).rejects.toSatisfy((error: unknown) => codeOf(error) === "UNAVAILABLE")
   })
 
+  test("refuses a window that is not a real instant, such as an impossible date or a bare second-less time", async () => {
+    const { handler } = calendarFor()
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+    await expect(handler.run({ from: "2026-99-99T00:00:00Z" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ from: "2026-11-20T12:00Z" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ from: "2026-11-20T12:00:00+0100" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    // A colon offset, whole seconds and a real day answer.
+    const answer = (await handler.run({ from: "2026-11-20T12:00:00+01:00", to: "2026-11-30T00:00:00+01:00" }, methodCall("work"))) as { data: { items: unknown[] } }
+    expect(Array.isArray(answer.data.items)).toBe(true)
+  })
+
+  test("keeps a link only when it is https and fits the contract's bound", async () => {
+    const huge = `https://app.notion.com/p/${"x".repeat(3_000)}`
+    const { handler } = calendarFor({
+      work: {
+        ...WORKSPACES.work,
+        events: [{ accountId: "cal-ana", calendarId: "cal-work", eventId: "event-long", summary: "Long link", start: "2026-11-21T09:00:00.000Z", url: huge }],
+      },
+    })
+    const answer = (await handler.run({ from: "2026-11-20T00:00:00.000Z", to: "2026-11-30T00:00:00.000Z" }, methodCall("work"))) as { data: { items: { url?: string }[] } }
+    expect(answer.data.items[0]?.url).toBeUndefined()
+
+    const plain = calendarFor({
+      work: {
+        ...WORKSPACES.work,
+        events: [
+          {
+            accountId: "cal-ana",
+            calendarId: "cal-work",
+            eventId: "event-http",
+            summary: "Not https",
+            start: "2026-11-21T09:00:00.000Z",
+            url: "http://app.notion.com/p/event-http",
+          },
+        ],
+      },
+    })
+    const insecure = (await plain.handler.run({ from: "2026-11-20T00:00:00.000Z", to: "2026-11-30T00:00:00.000Z" }, methodCall("work"))) as { data: { items: { url?: string }[] } }
+    expect(insecure.data.items[0]?.url).toBeUndefined()
+  })
+
+  test("names a summary of only spaces Untitled event", async () => {
+    const { handler } = calendarFor({
+      work: {
+        ...WORKSPACES.work,
+        events: [{ accountId: "cal-ana", calendarId: "cal-work", eventId: "event-blank", summary: "   ", start: "2026-11-21T09:00:00.000Z" }],
+      },
+    })
+    const answer = (await handler.run({ from: "2026-11-20T00:00:00.000Z", to: "2026-11-30T00:00:00.000Z" }, methodCall("work"))) as { data: { items: { title: string }[] } }
+    expect(answer.data.items[0]?.title).toBe("Untitled event")
+  })
+
   test("does not cache an agenda: each read asks the vendor again", async () => {
     const { fake, handler } = calendarFor()
     await handler.run({}, methodCall("work"))
@@ -239,6 +292,76 @@ describe("databases_read", () => {
     }
     const brokenHandler = databasesReadHandler(createProvider({ tool: broken.tool as never, mcp: broken.mcp, owned: () => true }), () => NOW)
     await expect(brokenHandler.run({ database: "collection://tracker" }, methodCall("work"))).rejects.toSatisfy((error: unknown) => codeOf(error) === "UNAVAILABLE")
+  })
+
+  test("names every column with a key the contract's table accepts, however the property is named", async () => {
+    const long = "A".repeat(45)
+    const props = {
+      Name: { title: [{ plain_text: "Queue migration notes" }] },
+      "Due Date": { date: { start: "2026-11-30" } },
+      "date:Due:start": "2026-11-30",
+      "userDefined:url": "https://app.notion.com/p/row-9",
+      "Status (select)": { select: { name: "In progress" } },
+      [long]: "a very long property name",
+    }
+    const row = { id: "row-9", url: "https://app.notion.com/p/row-9", properties: props }
+    const { handler } = databasesFor({ work: { ...WORKSPACES.work, rows: { "collection://names": [row] } } })
+    const answer = (await handler.run({ database: "collection://names" }, methodCall("work"))) as { data: unknown }
+    // The whole table, as the source's declared output, must pass the registry's own validator.
+    const table = outputValidator("table")
+    expect(table).toBeDefined()
+    const checked = table!.check(answer.data)
+    expect(checked.ok, checked.ok ? "" : checked.problems.join("; ")).toBe(true)
+    if (!checked.ok) return
+    const data = checked.value as { columns: { key: string; label: string }[]; rows: Record<string, unknown>[] }
+    // Keys are letters, digits, underscore and hyphen only, at most 40, and unique.
+    for (const column of data.columns) {
+      expect(column.key, column.label).toMatch(/^[A-Za-z0-9_-]{1,40}$/)
+      expect(column.label.length, column.key).toBeLessThanOrEqual(40)
+    }
+    expect(new Set(data.columns.map((column) => column.key)).size).toBe(data.columns.length)
+    const keys = data.columns.map((column) => column.key)
+    expect(keys).toContain("Due_Date")
+    expect(keys).toContain("date_Due_start")
+    expect(keys).toContain("userDefined_url")
+    expect(keys).toContain("Status_select")
+    // The 45-character name is cut to the key and the label budget.
+    expect(keys.some((key) => /^A{40}$/.test(key))).toBe(true)
+    // The row carries the same keys, and the value under each key is the property's own text.
+    expect(data.rows[0]?.["Due_Date"]).toBe("2026-11-30")
+    expect(data.rows[0]?.["userDefined_url"]).toBe("https://app.notion.com/p/row-9")
+  })
+
+  test("keeps two properties whose names slug to one key as separate columns", async () => {
+    const row = { id: "row-1", properties: { "Due Date": "one", "Due:Date": "two", "due_date": "three" } }
+    const { handler } = databasesFor({ work: { ...WORKSPACES.work, rows: { "collection://clash": [row] } } })
+    const answer = (await handler.run({ database: "collection://clash" }, methodCall("work"))) as { data: { columns: { key: string }[]; rows: Record<string, unknown>[] } }
+    const keys = answer.data.columns.map((column) => column.key)
+    expect(new Set(keys).size).toBe(keys.length)
+    // All three slugs are the same, so the later ones take a suffix rather than overwriting the earlier.
+    expect(answer.data.rows[0]?.["Due_Date"]).toBe("one")
+    expect(Object.values(answer.data.rows[0] ?? {}).filter((value) => value === "two")).toHaveLength(1)
+    expect(Object.values(answer.data.rows[0] ?? {}).filter((value) => value === "three")).toHaveLength(1)
+    expect(outputValidator("table")!.check(answer.data).ok).toBe(true)
+  })
+
+  test("derives a row's id from its URL when the vendor answers none", async () => {
+    const row = { url: "https://app.notion.com/p/abcdef0123456789abcdef0123456789", properties: { Name: { title: [{ plain_text: "No id" }] } } }
+    const { handler } = databasesFor({ work: { ...WORKSPACES.work, rows: { "collection://noid": [row] } } })
+    const answer = (await handler.run({ database: "collection://noid" }, methodCall("work"))) as { data: { rows: Record<string, unknown>[] } }
+    expect(answer.data.rows[0]?.["id"]).toBe("abcdef0123456789abcdef0123456789")
+  })
+
+  test("lists databases without the Business-only sort or date filter, so a Free plan still answers", async () => {
+    const { fake, handler } = databasesFor({ work: { ...WORKSPACES.work, plan: "free" } })
+    const answer = (await handler.run({ source: "databases" }, methodCall("work"))) as { data: { rows: Record<string, unknown>[] } }
+    const search = fake.calls.find((call) => call.tool === "notion-search")
+    const input = search?.input as { sort?: unknown; filters?: Record<string, unknown> } | undefined
+    expect(input?.sort).toBeUndefined()
+    expect(input?.filters?.last_edited_date_range).toBeUndefined()
+    expect(input?.filters?.edited_by_user_ids).toBeUndefined()
+    // The listing still finds the workspace's databases, newest edit first.
+    expect(answer.data.rows.map((row) => row["id"])).toEqual(["p-work-3"])
   })
 
   test("answers a cell that holds an object as its JSON text, cut to the cell", async () => {

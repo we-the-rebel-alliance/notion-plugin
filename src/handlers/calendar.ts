@@ -49,8 +49,16 @@ const INPUT: JsonSchema = {
 
 const DAY = 86_400_000
 const DEFAULT_DAYS = 7
-const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/
+/** An ISO date-time with a zone: whole seconds are required, and the offset needs the colon. */
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+/** The most characters a link may take: the contract's own bound on a URL. */
+const URL_MAX = 2_048
+
+/** True when `value` is an ISO date-time with a zone that names a real instant, not a date such as 2026-99-99. */
+const isIsoTime = (value: string): boolean => ISO_WITH_ZONE.test(value) && Number.isFinite(Date.parse(value))
+/** True when `value` is a whole-day date that names a real day. */
+const isDateOnly = (value: string): boolean => DATE_ONLY.test(value) && Number.isFinite(Date.parse(value))
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -70,12 +78,14 @@ const inputInvalid = (problem: string) =>
 const unreadable = (what: string) =>
   new RegisterError(refusal("UNAVAILABLE", `Notion's ${OPERATION} ${what}`, "Call calendar_agenda again; if it keeps failing, run /notion status."))
 
-/** An https link, or undefined: a join or event link is shown only when it is https. */
+/** An https link, or undefined: a join or event link is shown only when it is https and fits the contract's bound. */
 function https(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined
+  if (typeof value !== "string" || value.length > URL_MAX) return undefined
   try {
     const url = new URL(value)
-    return url.protocol === "https:" ? url.toString() : undefined
+    if (url.protocol !== "https:") return undefined
+    const href = url.toString()
+    return href.length <= URL_MAX ? href : value
   } catch {
     return undefined
   }
@@ -97,15 +107,15 @@ function eventsOf(answer: unknown): readonly unknown[] {
 /** One end of a period: Notion writes a date-time with a zone, or a date alone for a whole-day event. */
 function timeOf(value: unknown): { readonly at: string; readonly allDay: boolean } | undefined {
   if (typeof value === "string") {
-    if (DATE_ONLY.test(value) && Number.isFinite(Date.parse(value))) return { at: value, allDay: true }
-    if (ISO_WITH_ZONE.test(value) && Number.isFinite(Date.parse(value))) return { at: value, allDay: false }
+    if (isDateOnly(value)) return { at: value, allDay: true }
+    if (isIsoTime(value)) return { at: value, allDay: false }
     return undefined
   }
   if (!record(value)) return undefined
   const dateTime = value["dateTime"]
-  if (typeof dateTime === "string" && ISO_WITH_ZONE.test(dateTime) && Number.isFinite(Date.parse(dateTime))) return { at: dateTime, allDay: false }
+  if (typeof dateTime === "string" && isIsoTime(dateTime)) return { at: dateTime, allDay: false }
   const date = value["date"]
-  if (typeof date === "string" && DATE_ONLY.test(date) && Number.isFinite(Date.parse(date))) return { at: date, allDay: true }
+  if (typeof date === "string" && isDateOnly(date)) return { at: date, allDay: true }
   return undefined
 }
 
@@ -118,7 +128,8 @@ function itemOf(event: unknown): Output<"agenda">["items"][number] | undefined {
   const start = timeOf(period?.["start"] ?? event["start"])
   if (start === undefined) return undefined
   const end = timeOf(period?.["end"] ?? event["end"])
-  const summary = typeof event["summary"] === "string" ? event["summary"] : typeof event["title"] === "string" ? event["title"] : ""
+  const named = typeof event["summary"] === "string" ? event["summary"] : typeof event["title"] === "string" ? event["title"] : ""
+  const summary = named.trim()
   const calendar = record(event["calendar"]) ? event["calendar"] : undefined
   const calendarId = typeof calendar?.["calendarId"] === "string" ? calendar["calendarId"] : typeof event["calendarId"] === "string" ? event["calendarId"] : undefined
   const location = typeof event["location"] === "string" ? event["location"] : undefined
@@ -139,8 +150,8 @@ function itemOf(event: unknown): Output<"agenda">["items"][number] | undefined {
 
 /** A window end: `to`, or `from` plus the default span. The start is always a time, and so is the end. */
 function windowOf(from: string | undefined, to: string | undefined, now: number): { readonly start: string; readonly end: string } {
-  if (from !== undefined && !ISO_WITH_ZONE.test(from)) throw inputInvalid("from must be an ISO date-time with an offset")
-  if (to !== undefined && !ISO_WITH_ZONE.test(to)) throw inputInvalid("to must be an ISO date-time with an offset")
+  if (from !== undefined && !isIsoTime(from)) throw inputInvalid("from must be an ISO date-time with an offset")
+  if (to !== undefined && !isIsoTime(to)) throw inputInvalid("to must be an ISO date-time with an offset")
   const start = from ?? new Date(now).toISOString()
   const end = to ?? new Date(Date.parse(start) + DEFAULT_DAYS * DAY).toISOString()
   if (Date.parse(end) <= Date.parse(start)) throw inputInvalid("the window must end after it starts")

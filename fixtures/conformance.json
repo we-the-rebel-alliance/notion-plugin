@@ -729,6 +729,7 @@
                 {
                   "summary": "Queue migration sync",
                   "period": {
+                    "type": "DATE_TIME",
                     "start": {
                       "dateTime": "2026-11-24T09:00:00.000Z",
                       "timeZone": "Europe/London"
@@ -802,15 +803,18 @@
               "timeZone": "Europe/London",
               "updates": [
                 {
-                  "calendar": {
-                    "accountId": "cal-ana",
-                    "calendarId": "cal-work"
+                  "event": {
+                    "calendar": {
+                      "accountId": "cal-ana",
+                      "calendarId": "cal-work"
+                    },
+                    "eventId": "event-standup",
+                    "eventSummary": "Queue migration standup"
                   },
-                  "eventId": "event-standup",
-                  "eventSummary": "Queue migration standup",
-                  "updateType": "update",
+                  "updateType": "UPDATE",
                   "update": {
                     "period": {
+                      "type": "DATE_TIME",
                       "start": {
                         "dateTime": "2026-11-21T10:00:00.000Z",
                         "timeZone": "Europe/London"
@@ -852,7 +856,7 @@
           "answer": {
             "updates": [
               {
-                "eventId": "event-new-1",
+                "eventId": "event-standup",
                 "status": "updated"
               }
             ]

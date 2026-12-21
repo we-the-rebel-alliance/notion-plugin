@@ -23607,13 +23607,19 @@ var CALENDAR_UPDATE_TOOL = "notion-calendar-update-events";
 var CALENDAR_CANCEL_TOOL = "notion-calendar-cancel-events";
 var PAGES_CAPABILITY = "notion.pages";
 var CALENDAR_CAPABILITY = "notion.calendar";
+var DATABASES_CAPABILITY = "notion.databases";
 var ANSWER_MAX = 16384;
 var PARTY_MAX = 20;
 var CHANGE_MAX = 500;
 var CHANGES_MAX = 20;
 var ID_MAX = 320;
-var ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+var EMAIL_MAX = ID_MAX - "mailto:".length;
+var CONTENT_MAX = 24e3;
+var SNIPPET_MAX = 2e3;
+var UPDATES_TOTAL_MAX = 8e3;
+var ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+var isIsoTime = (value) => ISO_WITH_ZONE.test(value) && Number.isFinite(Date.parse(value));
 var plain6 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function cut2(value, max) {
   const text4 = value.replace(/\s+/g, " ").trim();
@@ -23642,7 +23648,7 @@ function requiredText(input, key, max = 2048) {
 }
 function isoTime(input, key) {
   const value = requiredText(input, key, 64);
-  if (!ISO_WITH_ZONE.test(value) || !Number.isFinite(Date.parse(value))) throw inputInvalid(`${key} must be an ISO date-time with an offset`);
+  if (!isIsoTime(value)) throw inputInvalid(`${key} must be an ISO date-time with an offset`);
   return value;
 }
 function flag(input, key) {
@@ -23690,13 +23696,16 @@ function view(action2, account, summary, input) {
 var pageParty = (id) => ({ id: `notion-page:${cut2(id, 300)}`, label: "Everyone who can see the page" });
 var calendarParty = (accountId, calendarId) => ({ id: `notion-calendar:${cut2(accountId, 150)}/${cut2(calendarId, 150)}`, label: "Everyone who can see the calendar" });
 var eventParty = (eventId) => ({ id: `notion-event:${cut2(eventId, 300)}`, label: "Everyone invited to the event" });
-var personParty = (email3, displayName) => ({ id: `mailto:${email3}`, label: cut2(displayName ?? email3, 200) });
+function personParty(email3, displayName) {
+  const address = email3.slice(0, EMAIL_MAX);
+  return { id: `mailto:${address}`.slice(0, ID_MAX), label: cut2(displayName ?? address, 200) };
+}
 function calendarOf(entry) {
   return { accountId: requiredText(entry, "accountId", ID_MAX), calendarId: requiredText(entry, "calendarId", ID_MAX) };
 }
 function attendeeOf(entry, index) {
-  const email3 = text3(entry, "email", ID_MAX);
-  if (email3 === void 0 || !EMAIL.test(email3)) throw inputInvalid(`attendees[${index}].email must be an address`);
+  const email3 = text3(entry, "email", EMAIL_MAX);
+  if (email3 === void 0 || !EMAIL.test(email3)) throw inputInvalid(`attendees[${index}].email must be an address of at most ${EMAIL_MAX} characters`);
   const displayName = text3(entry, "displayName", 200);
   const optional2 = flag(entry, "isOptional");
   return { email: email3, ...displayName === void 0 ? {} : { displayName }, ...optional2 === void 0 ? {} : { isOptional: optional2 } };
@@ -23776,6 +23785,7 @@ var PAGE_CREATE = {
   reversible: true,
   commitClass: "write",
   capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
   tool: PAGE_CREATE_TOOL,
   preview: "plan_page_create",
   commit: "commit_page_create",
@@ -23797,7 +23807,7 @@ var PAGE_CREATE = {
       },
       creation_mode: { type: "string", enum: ["draft"], title: "Creation mode", description: "draft creates a private page at the workspace level; it cannot be combined with parent." },
       properties: { type: "object", additionalProperties: true, title: "Properties", description: "A database parent's property values, by the names that parent uses. A page parent takes only title, which is set from the title field." },
-      content: { type: "string", maxLength: 1e5, title: "Content", description: "The page's body in Notion Markdown." }
+      content: { type: "string", maxLength: CONTENT_MAX, title: "Content", description: "The page's body in Notion Markdown." }
     },
     ["title"],
     "Create a page"
@@ -23810,7 +23820,7 @@ var PAGE_CREATE = {
     if (mode !== void 0 && mode !== "draft") throw inputInvalid('creation_mode takes only "draft"');
     if (parent !== void 0 && mode !== void 0) throw inputInvalid("pass parent or creation_mode draft, not both");
     if (parent === void 0 && mode === void 0) throw inputInvalid("pass a parent, or creation_mode draft for a private page");
-    const content = text3(input, "content", 1e5);
+    const content = text3(input, "content", CONTENT_MAX);
     const declared = input["properties"];
     if (declared !== void 0 && declared !== null && !plain6(declared)) throw inputInvalid("properties must be an object");
     const properties = declared === void 0 || declared === null ? { title } : { title, ...declared };
@@ -23830,8 +23840,6 @@ var PAGE_CREATE = {
   }
 };
 var UPDATE_COMMANDS = ["update_properties", "update_content", "insert_content", "replace_content", "apply_template"];
-var NEEDS_PROPERTIES = ["update_properties"];
-var NEEDS_CONTENT = ["update_content", "insert_content", "replace_content"];
 var PAGE_UPDATE = {
   id: "notion.page-update",
   title: "Update a page",
@@ -23840,6 +23848,7 @@ var PAGE_UPDATE = {
   reversible: true,
   commitClass: "write",
   capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
   tool: PAGE_UPDATE_TOOL,
   preview: "plan_page_update",
   commit: "commit_page_update",
@@ -23847,26 +23856,33 @@ var PAGE_UPDATE = {
   input: inputWithAccount(
     {
       page_id: { type: "string", minLength: 1, maxLength: 2048, title: "Page", description: "The page's id, with or without dashes, or its Notion URL." },
-      command: { type: "string", enum: [...UPDATE_COMMANDS], title: "Command", description: "update_properties changes property values; update_content, insert_content and replace_content change the body; apply_template applies a template." },
-      properties: { type: "object", additionalProperties: true, title: "Properties", description: "The properties to set, by the exact names the page or its data source uses." },
-      content: { type: "string", maxLength: 1e5, title: "Content", description: "The Notion Markdown the command applies." },
+      command: {
+        type: "string",
+        enum: [...UPDATE_COMMANDS],
+        title: "Command",
+        description: "update_properties changes property values; update_content finds and replaces text; insert_content adds blocks; replace_content replaces the whole body; apply_template applies a template."
+      },
+      properties: { type: "object", additionalProperties: true, title: "Properties", description: "For update_properties: the properties to set, by the exact names the page or its data source uses." },
+      new_str: { type: "string", minLength: 1, maxLength: CONTENT_MAX, title: "New content", description: "For replace_content: the new body, which replaces the whole page." },
+      content: { type: "string", maxLength: CONTENT_MAX, title: "Content", description: "For insert_content: the Notion Markdown blocks to insert." },
       content_updates: {
         type: "array",
         maxItems: 50,
         title: "Content updates",
-        description: "For insert_content and replace_content: each exact old text and what replaces it.",
+        description: "For update_content: each exact old text and what replaces it, applied in order, at most 8000 characters together.",
         items: {
           type: "object",
           properties: {
-            old_str: { type: "string", minLength: 1, maxLength: 2e4, title: "Old text" },
-            new_str: { type: "string", maxLength: 2e4, title: "New text" },
+            old_str: { type: "string", minLength: 1, maxLength: SNIPPET_MAX, title: "Old text", description: "The exact text to find, with its whitespace and indentation kept." },
+            new_str: { type: "string", maxLength: SNIPPET_MAX, title: "New text" },
             replace_all_matches: { type: "boolean", title: "Replace every match" }
           },
-          required: ["old_str"],
+          required: ["old_str", "new_str"],
           additionalProperties: false
         }
       },
-      position: { type: "object", additionalProperties: true, title: "Position", description: 'Where inserted content goes, such as { type: "start" }.' }
+      position: { type: "object", additionalProperties: true, title: "Position", description: 'For insert_content: where the blocks go, such as { type: "start" }.' },
+      template_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Template", description: "For apply_template: the page id to use as a template." }
     },
     ["page_id", "command"],
     "Update a page"
@@ -23876,28 +23892,60 @@ var PAGE_UPDATE = {
     const pageId = requiredText(input, "page_id");
     const command = requiredText(input, "command", 64);
     if (!UPDATE_COMMANDS.includes(command)) throw inputInvalid(`command must be one of ${UPDATE_COMMANDS.join(", ")}`);
-    const properties = input["properties"];
-    if (properties !== void 0 && properties !== null && !plain6(properties)) throw inputInvalid("properties must be an object");
-    const content = input["content"] === void 0 || input["content"] === null ? void 0 : requiredText(input, "content", 1e5);
-    const updates = objects(input, "content_updates", 50);
+    const held = input["properties"];
+    if (held === null) throw inputInvalid("properties must be an object, not null");
+    if (held !== void 0 && !plain6(held)) throw inputInvalid("properties must be an object");
+    const properties = held === void 0 ? void 0 : held;
     const position = input["position"];
     if (position !== void 0 && position !== null && !plain6(position)) throw inputInvalid("position must be an object");
-    if (NEEDS_PROPERTIES.includes(command) && properties === void 0) throw inputInvalid(`${command} needs properties`);
-    if (NEEDS_CONTENT.includes(command) && content === void 0 && updates === void 0) throw inputInvalid(`${command} needs content or content_updates`);
+    const body = input["new_str"] === void 0 || input["new_str"] === null ? void 0 : requiredText(input, "new_str", CONTENT_MAX);
+    const inserted = input["content"] === void 0 || input["content"] === null ? void 0 : requiredText(input, "content", CONTENT_MAX);
+    const updates = objects(input, "content_updates", 50);
+    const templateId = text3(input, "template_id", ID_MAX);
+    let total = 0;
     const contentUpdates = updates?.map((entry, index) => {
-      const oldStr = requiredText(entry, "old_str", 2e4);
-      const newStr = entry["new_str"] === void 0 ? "" : entry["new_str"];
-      if (typeof newStr !== "string" || newStr.length > 2e4) throw inputInvalid(`content_updates[${index}].new_str must be a string of at most 20000 characters`);
+      const oldStr = entry["old_str"];
+      if (typeof oldStr !== "string" || oldStr.length === 0 || oldStr.length > SNIPPET_MAX) {
+        throw inputInvalid(`content_updates[${index}].old_str must be 1 to ${SNIPPET_MAX} characters of exact page text`);
+      }
+      const newStr = entry["new_str"];
+      if (typeof newStr !== "string" || newStr.length > SNIPPET_MAX) throw inputInvalid(`content_updates[${index}].new_str must be a string of at most ${SNIPPET_MAX} characters`);
       const all = flag(entry, "replace_all_matches");
+      total += oldStr.length + newStr.length;
+      if (total > UPDATES_TOTAL_MAX) throw inputInvalid(`content_updates may hold at most ${UPDATES_TOTAL_MAX} characters of old and new text together, so the plan fits its budget`);
       return { old_str: oldStr, new_str: newStr, ...all === void 0 ? {} : { replace_all_matches: all } };
     });
+    if (command === "update_properties") {
+      if (properties === void 0) throw inputInvalid("update_properties needs properties");
+      if (body !== void 0 || inserted !== void 0 || contentUpdates !== void 0 || templateId !== void 0) {
+        throw inputInvalid("update_properties takes properties only; pass no new_str, content, content_updates or template_id");
+      }
+    }
+    if (command === "replace_content") {
+      if (body === void 0) throw inputInvalid("replace_content needs new_str");
+      if (inserted !== void 0 || contentUpdates !== void 0 || templateId !== void 0) throw inputInvalid("replace_content takes new_str only");
+    }
+    if (command === "update_content") {
+      if (contentUpdates === void 0) throw inputInvalid("update_content needs content_updates");
+      if (body !== void 0 || inserted !== void 0 || templateId !== void 0) throw inputInvalid("update_content takes content_updates only; pass no content");
+    }
+    if (command === "insert_content") {
+      if (inserted === void 0) throw inputInvalid("insert_content needs content");
+      if (body !== void 0 || contentUpdates !== void 0 || templateId !== void 0) throw inputInvalid("insert_content takes content only; pass no content_updates");
+    }
+    if (command === "apply_template") {
+      if (templateId === void 0) throw inputInvalid("apply_template needs template_id");
+      if (body !== void 0 || inserted !== void 0 || contentUpdates !== void 0) throw inputInvalid("apply_template takes template_id only");
+    }
     const call = {
       page_id: pageId,
       command,
       ...properties === void 0 ? {} : { properties },
-      ...content === void 0 ? {} : { content },
+      ...body === void 0 ? {} : { new_str: body },
+      ...inserted === void 0 ? {} : { content: inserted },
       ...contentUpdates === void 0 ? {} : { content_updates: contentUpdates },
-      ...position === void 0 ? {} : { position }
+      ...position === void 0 ? {} : { position },
+      ...templateId === void 0 ? {} : { template_id: templateId }
     };
     const summary = `Run ${command} on the page ${pageId} as the account's own Notion user.`;
     return {
@@ -23917,6 +23965,7 @@ var PAGE_DELETE = {
   reversible: true,
   commitClass: "delete",
   capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
   tool: PAGE_DELETE_TOOL,
   preview: "plan_page_delete",
   commit: "commit_page_delete",
@@ -23962,6 +24011,7 @@ var MEETING_NOTE = {
   reversible: true,
   commitClass: "write",
   capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
   tool: MEETING_NOTE_TOOL,
   preview: "plan_meeting_note_create",
   commit: "commit_meeting_note_create",
@@ -23969,7 +24019,7 @@ var MEETING_NOTE = {
   input: inputWithAccount(
     {
       title: { type: "string", minLength: 1, maxLength: 500, title: "Title", description: "The meeting note's title." },
-      content: { type: "string", maxLength: 1e5, title: "Notes", description: "The meeting's notes in Notion Markdown." },
+      content: { type: "string", maxLength: CONTENT_MAX, title: "Notes", description: "The meeting's notes in Notion Markdown." },
       parent: {
         type: "object",
         title: "Parent",
@@ -24000,7 +24050,7 @@ var MEETING_NOTE = {
   output: COMMIT_OUTPUT,
   plan(input, account) {
     const title = requiredText(input, "title", 500);
-    const content = text3(input, "content", 1e5);
+    const content = text3(input, "content", CONTENT_MAX);
     const held = input["parent"];
     if (held !== void 0 && held !== null && !plain6(held)) throw inputInvalid("parent must be an object");
     const parent = held === void 0 || held === null ? void 0 : held;
@@ -24094,7 +24144,8 @@ var CALENDAR_CREATE = {
   output: COMMIT_OUTPUT,
   plan(input, account) {
     const timeZone = requiredText(input, "time_zone", 64);
-    const entries = objects(input, "events", 20) ?? [];
+    const entries = objects(input, "events", 20);
+    if (entries === void 0) throw inputInvalid("events must hold at least one event");
     const reaches = [];
     const events2 = entries.map((entry, index) => {
       const summary2 = requiredText(entry, "summary", 500);
@@ -24109,7 +24160,7 @@ var CALENDAR_CREATE = {
       if (attendees !== void 0) reaches.push(...attendees.reaches);
       return {
         summary: summary2,
-        period: { start: { dateTime: start, timeZone }, end: { dateTime: end, timeZone } },
+        period: { type: "DATE_TIME", start: { dateTime: start, timeZone }, end: { dateTime: end, timeZone } },
         ...description === void 0 ? {} : { description },
         ...location === void 0 ? {} : { location },
         ...attendees === void 0 ? {} : { attendees: attendees.call },
@@ -24175,7 +24226,8 @@ var CALENDAR_UPDATE = {
   output: COMMIT_OUTPUT,
   plan(input, account) {
     const timeZone = requiredText(input, "time_zone", 64);
-    const entries = objects(input, "updates", 20) ?? [];
+    const entries = objects(input, "updates", 20);
+    if (entries === void 0) throw inputInvalid("updates must hold at least one update");
     const reaches = [];
     const updates = entries.map((entry, index) => {
       const calendar = calendarOf(entry);
@@ -24202,20 +24254,19 @@ var CALENDAR_UPDATE = {
         ...summary2 === void 0 ? {} : { summary: summary2 },
         ...description === void 0 ? {} : { description },
         ...location === void 0 ? {} : { location },
-        ...start === void 0 || end === void 0 ? {} : { period: { start: { dateTime: start, timeZone }, end: { dateTime: end, timeZone } } },
+        ...start === void 0 || end === void 0 ? {} : { period: { type: "DATE_TIME", start: { dateTime: start, timeZone }, end: { dateTime: end, timeZone } } },
         ...attendees === void 0 ? {} : { attendees: attendees.call }
       };
       if (status === void 0 && Object.keys(update).length === 0) throw inputInvalid(`updates[${index}] changes nothing: pass responseStatus, or a field to change`);
       return {
-        calendar,
-        eventId,
-        ...eventSummary === void 0 ? {} : { eventSummary },
-        updateType: status === void 0 ? "update" : "rsvp",
+        // The vendor nests the event it changes under `event`, and names the type in capitals.
+        event: { calendar, eventId, ...eventSummary === void 0 ? {} : { eventSummary } },
+        updateType: status === void 0 ? "UPDATE" : "RSVP",
         ...status === void 0 ? { update } : { rsvp: { responseStatus: status, ...comment === void 0 ? {} : { comment } } }
       };
     });
     const call = { timeZone, updates };
-    const summary = `Change ${updates.length === 1 ? "one event" : `${updates.length} events`} on the Notion calendars: ${cut2(updates.map((entry) => String(entry["eventId"])).join(", "), 300)}.`;
+    const summary = `Change ${updates.length === 1 ? "one event" : `${updates.length} events`} on the Notion calendars: ${cut2(updates.map((entry) => String(entry["event"]["eventId"])).join(", "), 300)}.`;
     return {
       tool: CALENDAR_UPDATE_TOOL,
       input: call,
@@ -24263,7 +24314,8 @@ var CALENDAR_CANCEL = {
   ),
   output: COMMIT_OUTPUT,
   plan(input, account) {
-    const entries = objects(input, "events", 20) ?? [];
+    const entries = objects(input, "events", 20);
+    if (entries === void 0) throw inputInvalid("events must hold at least one event");
     const events2 = entries.map((entry) => {
       const eventSummary = text3(entry, "eventSummary", 500);
       return { calendar: calendarOf(entry), eventId: requiredText(entry, "eventId", ID_MAX), ...eventSummary === void 0 ? {} : { eventSummary } };
@@ -24330,7 +24382,10 @@ function commitHandler(provider, action2) {
       const stored = storedCall(action2, call.plan, call.account);
       const reader = provider.reader(call.account, call);
       const answer = bounded(await reader.call(stored.tool, stored.input));
-      await call.bus.emit("changed", { capability: action2.capability, account: call.account, reason: action2.commit.replace(/^commit_/, "") });
+      const reason = action2.commit.replace(/^commit_/, "");
+      for (const capability of [action2.capability, ...action2.alsoCapabilities ?? []]) {
+        await call.bus.emit("changed", { capability, account: call.account, reason });
+      }
       return { account: call.account, action: action2.id, ok: true, tool: stored.tool, ...answer === void 0 ? {} : { answer } };
     }
   };
@@ -24429,8 +24484,11 @@ var INPUT = {
 };
 var DAY = 864e5;
 var DEFAULT_DAYS = 7;
-var ISO_WITH_ZONE2 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+var ISO_WITH_ZONE2 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 var DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+var URL_MAX = 2048;
+var isIsoTime2 = (value) => ISO_WITH_ZONE2.test(value) && Number.isFinite(Date.parse(value));
+var isDateOnly = (value) => DATE_ONLY.test(value) && Number.isFinite(Date.parse(value));
 var record3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function cut3(text4, max) {
   const oneLine3 = text4.replace(/\s+/g, " ").trim();
@@ -24443,10 +24501,12 @@ function cut3(text4, max) {
 var inputInvalid2 = (problem) => new RegisterError(refusal("INPUT_INVALID", `The calendar_agenda input is invalid: ${problem}`, "Pass from and to as ISO date-times with an offset, and time_zone as an IANA name."));
 var unreadable = (what) => new RegisterError(refusal("UNAVAILABLE", `Notion's ${OPERATION2} ${what}`, "Call calendar_agenda again; if it keeps failing, run /notion status."));
 function https(value) {
-  if (typeof value !== "string") return void 0;
+  if (typeof value !== "string" || value.length > URL_MAX) return void 0;
   try {
     const url2 = new URL(value);
-    return url2.protocol === "https:" ? url2.toString() : void 0;
+    if (url2.protocol !== "https:") return void 0;
+    const href = url2.toString();
+    return href.length <= URL_MAX ? href : value;
   } catch {
     return void 0;
   }
@@ -24462,15 +24522,15 @@ function eventsOf(answer) {
 }
 function timeOf(value) {
   if (typeof value === "string") {
-    if (DATE_ONLY.test(value) && Number.isFinite(Date.parse(value))) return { at: value, allDay: true };
-    if (ISO_WITH_ZONE2.test(value) && Number.isFinite(Date.parse(value))) return { at: value, allDay: false };
+    if (isDateOnly(value)) return { at: value, allDay: true };
+    if (isIsoTime2(value)) return { at: value, allDay: false };
     return void 0;
   }
   if (!record3(value)) return void 0;
   const dateTime = value["dateTime"];
-  if (typeof dateTime === "string" && ISO_WITH_ZONE2.test(dateTime) && Number.isFinite(Date.parse(dateTime))) return { at: dateTime, allDay: false };
+  if (typeof dateTime === "string" && isIsoTime2(dateTime)) return { at: dateTime, allDay: false };
   const date5 = value["date"];
-  if (typeof date5 === "string" && DATE_ONLY.test(date5) && Number.isFinite(Date.parse(date5))) return { at: date5, allDay: true };
+  if (typeof date5 === "string" && isDateOnly(date5)) return { at: date5, allDay: true };
   return void 0;
 }
 function itemOf(event) {
@@ -24481,7 +24541,8 @@ function itemOf(event) {
   const start = timeOf(period?.["start"] ?? event["start"]);
   if (start === void 0) return void 0;
   const end = timeOf(period?.["end"] ?? event["end"]);
-  const summary = typeof event["summary"] === "string" ? event["summary"] : typeof event["title"] === "string" ? event["title"] : "";
+  const named = typeof event["summary"] === "string" ? event["summary"] : typeof event["title"] === "string" ? event["title"] : "";
+  const summary = named.trim();
   const calendar = record3(event["calendar"]) ? event["calendar"] : void 0;
   const calendarId = typeof calendar?.["calendarId"] === "string" ? calendar["calendarId"] : typeof event["calendarId"] === "string" ? event["calendarId"] : void 0;
   const location = typeof event["location"] === "string" ? event["location"] : void 0;
@@ -24500,8 +24561,8 @@ function itemOf(event) {
   };
 }
 function windowOf(from, to, now) {
-  if (from !== void 0 && !ISO_WITH_ZONE2.test(from)) throw inputInvalid2("from must be an ISO date-time with an offset");
-  if (to !== void 0 && !ISO_WITH_ZONE2.test(to)) throw inputInvalid2("to must be an ISO date-time with an offset");
+  if (from !== void 0 && !isIsoTime2(from)) throw inputInvalid2("from must be an ISO date-time with an offset");
+  if (to !== void 0 && !isIsoTime2(to)) throw inputInvalid2("to must be an ISO date-time with an offset");
   const start = from ?? new Date(now).toISOString();
   const end = to ?? new Date(Date.parse(start) + DEFAULT_DAYS * DAY).toISOString();
   if (Date.parse(end) <= Date.parse(start)) throw inputInvalid2("the window must end after it starts");
@@ -24550,6 +24611,8 @@ var MAX_ROWS = TABLE_LIMITS.rows;
 var QUERY_ROWS = 100;
 var MAX_COLUMNS = TABLE_LIMITS.columns - 2;
 var CELL = 512;
+var COLUMN_KEY = 40;
+var COLUMN_LABEL = 40;
 var TABLE = outputValidator("table")?.jsonSchema();
 if (TABLE === void 0) throw new Error("the contract has no table output");
 var SNAPSHOT2 = {
@@ -24574,9 +24637,7 @@ var INPUT2 = {
   },
   additionalProperties: false
 };
-var DAY2 = 864e5;
 var DEFAULT_LIMIT = 50;
-var LISTING_DAYS = 365;
 var record4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function cut4(text4, max) {
   const oneLine3 = text4.replace(/\s+/g, " ").trim();
@@ -24629,29 +24690,57 @@ function propertiesOf(row) {
   const held = row["properties"];
   return record4(held) ? held : row;
 }
+function keyOf(name) {
+  const slug = name.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "").slice(0, COLUMN_KEY);
+  return slug === "" ? "field" : slug;
+}
+function uniqueKey(wanted, taken) {
+  if (!taken.has(wanted)) return wanted;
+  for (let suffix = 2; ; suffix++) {
+    const room = COLUMN_KEY - String(suffix).length - 1;
+    const candidate = `${wanted.slice(0, room)}_${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+function idOfUrl(url2) {
+  try {
+    const path = new URL(url2).pathname.replace(/\/$/, "");
+    return path.slice(path.lastIndexOf("/") + 1);
+  } catch {
+    return "";
+  }
+}
 function tableOf(rows, limit) {
   const named = [];
   for (const row of rows) {
-    for (const key of Object.keys(propertiesOf(row))) {
-      if (key === "id" || key === "url" || named.includes(key)) continue;
+    for (const name of Object.keys(propertiesOf(row))) {
+      if (name === "id" || name === "url" || named.includes(name)) continue;
       if (named.length >= MAX_COLUMNS) break;
-      named.push(key);
+      named.push(name);
     }
+  }
+  const taken = /* @__PURE__ */ new Set(["id", "url"]);
+  const keys = /* @__PURE__ */ new Map();
+  for (const name of named) {
+    const key = uniqueKey(keyOf(name), taken);
+    taken.add(key);
+    keys.set(name, key);
   }
   const columns = [
     { key: "id", label: "Id" },
     { key: "url", label: "Url" },
-    ...named.map((key) => ({ key, label: cut4(key, 60) }))
+    ...[...keys].map(([name, key]) => ({ key, label: cut4(name, COLUMN_LABEL) }))
   ];
   const kept = [];
   let bytes = 2 * 1024;
   let truncated = rows.length >= limit;
   for (const row of rows.slice(0, Math.min(limit, MAX_ROWS))) {
     const properties = propertiesOf(row);
-    const id = typeof row["id"] === "string" ? row["id"] : typeof row["pageId"] === "string" ? row["pageId"] : "";
     const url2 = typeof row["url"] === "string" ? row["url"] : "";
+    const held = typeof row["id"] === "string" ? row["id"] : typeof row["pageId"] === "string" ? row["pageId"] : "";
+    const id = held !== "" ? held : idOfUrl(url2);
     const entry = { id: cut4(id, 128), url: cut4(url2, 2048) };
-    for (const key of named) entry[key] = cellOf(properties[key]);
+    for (const [name, key] of keys) entry[key] = cellOf(properties[name]);
     const size = Buffer.byteLength(JSON.stringify(entry));
     if (bytes + size > ROW_BUDGET) {
       truncated = true;
@@ -24694,14 +24783,8 @@ function databasesReadHandler(provider, now = Date.now) {
       const reader = provider.reader(call.account, call);
       let rows;
       if (database === void 0) {
-        const searched = await reader.search({
-          query: "",
-          sort: "last_edited",
-          filters: { last_edited_date_range: { start_date: new Date(at - LISTING_DAYS * DAY2).toISOString().slice(0, 10) } },
-          page_size: 50,
-          max_highlight_length: 0
-        });
-        rows = searched.items.filter((item2) => item2.type === "database").map((item2) => ({ id: item2.id, title: item2.title, type: item2.type, edited: new Date(item2.t).toISOString(), url: item2.url ?? "" }));
+        const searched = await reader.search({ query: "", filters: {}, page_size: 50, max_highlight_length: 0 });
+        rows = searched.items.filter((item2) => item2.type === "database").sort((left, right) => right.t - left.t).map((item2) => ({ id: item2.id, title: item2.title, type: item2.type, edited: new Date(item2.t).toISOString(), url: item2.url ?? "" }));
       } else {
         const answer = await reader.call(QUERY_OPERATION, { data: { mode: "rows", data_source_url: database, limit } });
         rows = rowsOf(answer);
@@ -24784,9 +24867,9 @@ async function walkOwn(read, after) {
   }
   return { seen, holes: joined(holes), malformed: malformed2, ...cut6 ? { cut: cut6 } : {}, ...limit.refusal === void 0 ? {} : { refusal: limit.refusal } };
 }
-var DAY3 = 24 * HOUR;
+var DAY2 = 24 * HOUR;
 var dateOf = (time3) => new Date(time3).toISOString().slice(0, 10);
-var shiftDate = (date5, days) => dateOf(Date.parse(`${date5}T00:00:00Z`) + days * DAY3);
+var shiftDate = (date5, days) => dateOf(Date.parse(`${date5}T00:00:00Z`) + days * DAY2);
 async function walk(read, after, by, limit = { limited: false }) {
   const seen = /* @__PURE__ */ new Map();
   const holes = [];
@@ -25262,10 +25345,10 @@ function identityOf(answer) {
     ...workspaceId === void 0 ? {} : { workspace: { id: workspaceId, label: cut5(workspaceName || workspaceId, OWNER_LABEL_MAX) } }
   };
 }
-function readSearch(answer) {
+function readSearch(answer, sorted = true) {
   if (!record5(answer)) throw unreadable3("answered in a shape this plugin does not read");
   const notices = Array.isArray(answer["notices"]) ? answer["notices"].filter((notice) => typeof notice === "string") : [];
-  if (notices.some((notice) => /\bsort\b|last_edited|created_by|edited_by|\bomitted\b|\bignored\b|no search was run/i.test(notice))) throw planMissing();
+  if (sorted && notices.some((notice) => /\bsort\b|last_edited|created_by|edited_by|\bomitted\b|\bignored\b|no search was run/i.test(notice))) throw planMissing();
   if (answer["type"] !== void 0 && answer["type"] !== "workspace_search") throw unreadable3(`answered a ${String(answer["type"]).slice(0, 40)} search, not a workspace search`);
   if (!Array.isArray(answer["results"])) throw unreadable3("answered no results list");
   const items = [];
@@ -25287,8 +25370,10 @@ function readSearch(answer) {
     }
     items.push({ id: id.toLowerCase(), t, type, title: typeof title === "string" ? title : "", url: notionUrl(result["url"]) });
   }
-  for (let index = 1; index < items.length; index++) {
-    if (items[index].t > items[index - 1].t) throw unreadable3("did not list its results by last edit, newest first");
+  if (sorted) {
+    for (let index = 1; index < items.length; index++) {
+      if (items[index].t > items[index - 1].t) throw unreadable3("did not list its results by last edit, newest first");
+    }
   }
   return { items, count: answer["results"].length, malformed: malformed2 };
 }
@@ -25328,7 +25413,7 @@ function createProvider(options) {
           return identity;
         },
         async search(request) {
-          return readSearch(await run(SEARCH_TOOL, request));
+          return readSearch(await run(SEARCH_TOOL, request), request.sort === "last_edited");
         },
         async call(tool, input) {
           return run(tool, input);

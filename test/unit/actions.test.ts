@@ -14,7 +14,13 @@ function bus() {
   const sent: { event: string; data: unknown }[] = []
   return {
     sent,
-    bus: { name: "notion", emit: async (event: string, data: unknown) => (sent.push({ event, data }), { ok: true as const }) },
+    bus: {
+      name: "notion",
+      async emit(event: string, data: unknown) {
+        sent.push({ event, data })
+        return { ok: true as const }
+      },
+    },
   }
 }
 
@@ -100,8 +106,10 @@ describe("the action table", () => {
     }
   })
 
-  test("every declared action's input and output are the schemas the manifest carries", () => {
+  test("every declared action is the one the manifest carries, and every output is the commit's", () => {
+    // Compare by id: the manifest's copy is only in step once the fixture and docs are regenerated from ACTIONS.
     const rendered = actionManifest()
+    expect(rendered.actions.map((action) => action["id"])).toEqual(manifest.actions.filter((action) => action.id !== "notion.revoke").map((action) => action.id))
     for (const declared of rendered.actions) {
       const onDisk = manifest.actions.find((action) => action.id === declared["id"])
       expect(onDisk).toEqual(declared)
@@ -176,6 +184,88 @@ describe("a preview", () => {
   })
 })
 
+describe("the vendor shapes a plan builds", () => {
+  test("a calendar create names each period's type", async () => {
+    const { handlers } = handlersFor()
+    const preview = await previewFor(handlers, ACTIONS.find((action) => action.id === "notion.calendar-create")!)
+    const input = (preview["vendor"] as { input: { events: { period: { type: string } }[] } }).input
+    expect(input.events[0]?.period.type).toBe("DATE_TIME")
+  })
+
+  test("a calendar update nests the event, names UPDATE or RSVP in capitals, and types the period", async () => {
+    const { handlers } = handlersFor()
+    const change = (await handlers["plan_calendar_update"]!.run(
+      {
+        time_zone: "Europe/London",
+        updates: [{ accountId: "cal-ana", calendarId: "cal-work", eventId: "event-standup", startTime: "2026-11-21T10:00:00Z", endTime: "2026-11-21T10:30:00Z" }],
+      },
+      methodCall("work"),
+    )) as { vendor: { input: { updates: Record<string, unknown>[] } } }
+    const changed = change.vendor.input.updates[0]!
+    expect(changed["updateType"]).toBe("UPDATE")
+    expect(changed["event"]).toEqual({ calendar: { accountId: "cal-ana", calendarId: "cal-work" }, eventId: "event-standup" })
+    expect(changed["calendar"]).toBeUndefined()
+    expect((changed["update"] as { period: { type: string } }).period.type).toBe("DATE_TIME")
+
+    const answered = (await handlers["plan_calendar_update"]!.run(
+      { time_zone: "Europe/London", updates: [{ accountId: "cal-ana", calendarId: "cal-work", eventId: "event-standup", responseStatus: "accepted" }] },
+      methodCall("work"),
+    )) as { vendor: { input: { updates: Record<string, unknown>[] } } }
+    const rsvp = answered.vendor.input.updates[0]!
+    expect(rsvp["updateType"]).toBe("RSVP")
+    expect(rsvp["event"]).toEqual({ calendar: { accountId: "cal-ana", calendarId: "cal-work" }, eventId: "event-standup" })
+    expect(rsvp["rsvp"]).toEqual({ responseStatus: "accepted" })
+    expect(rsvp["update"]).toBeUndefined()
+  })
+
+  test("a page update forwards exactly the field its command takes", async () => {
+    const { handlers } = handlersFor()
+    const run = (input: Record<string, unknown>) => handlers["plan_page_update"]!.run({ page_id: "p-work-1", ...input }, methodCall("work")) as Promise<{ vendor: { input: Record<string, unknown> } }>
+
+    expect((await run({ command: "replace_content", new_str: "A whole new body." })).vendor.input).toEqual({ page_id: "p-work-1", command: "replace_content", new_str: "A whole new body." })
+    expect((await run({ command: "insert_content", content: "- one" })).vendor.input).toEqual({ page_id: "p-work-1", command: "insert_content", content: "- one" })
+    expect((await run({ command: "apply_template", template_id: "tpl-1" })).vendor.input).toEqual({ page_id: "p-work-1", command: "apply_template", template_id: "tpl-1" })
+    // update_content keeps the exact whitespace of old_str, which is what Notion matches on.
+    const exact = "## Plan\n\n  indented line"
+    const update = (await run({ command: "update_content", content_updates: [{ old_str: exact, new_str: "## Plan\n\n    deeper" }] })).vendor.input
+    expect((update["content_updates"] as { old_str: string }[])[0]?.old_str).toBe(exact)
+  })
+
+  test("a page update refuses the wrong field for its command, and a null properties object", async () => {
+    const { handlers } = handlersFor()
+    const run = (input: Record<string, unknown>) => handlers["plan_page_update"]!.run({ page_id: "p-work-1", ...input }, methodCall("work"))
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+
+    await expect(run({ command: "replace_content" })).rejects.toSatisfy(invalid)
+    await expect(run({ command: "apply_template" })).rejects.toSatisfy(invalid)
+    await expect(run({ command: "update_content", content: "bare body" })).rejects.toSatisfy(invalid)
+    await expect(run({ command: "insert_content", content_updates: [{ old_str: "a", new_str: "b" }] })).rejects.toSatisfy(invalid)
+    await expect(run({ command: "update_properties", properties: null })).rejects.toSatisfy(invalid)
+    await expect(run({ command: "update_properties", properties: {}, new_str: "x" })).rejects.toSatisfy(invalid)
+  })
+
+  test("a calendar action refuses an absent or empty list rather than sending nothing", async () => {
+    const { handlers } = handlersFor()
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+    await expect(handlers["plan_calendar_create"]!.run({ time_zone: "UTC" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handlers["plan_calendar_update"]!.run({ time_zone: "UTC" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handlers["plan_calendar_cancel"]!.run({ events: [] }, methodCall("work"))).rejects.toSatisfy(invalid)
+  })
+
+  test("a party's id stays inside 320 characters, however long the address", async () => {
+    const { handlers } = handlersFor()
+    const local = "a".repeat(300)
+    const preview = (await handlers["plan_calendar_create"]!.run(
+      {
+        time_zone: "UTC",
+        events: [{ summary: "Sync", startTime: "2026-11-24T09:00:00Z", endTime: "2026-11-24T09:30:00Z", attendees: [{ email: `${local}@example.com` }] }],
+      },
+      methodCall("work"),
+    )) as { reaches?: { id: string }[] }
+    for (const party of preview.reaches ?? []) expect(party.id.length).toBeLessThanOrEqual(320)
+  })
+})
+
 describe("a commit", () => {
   test("runs the one vendor tool the plan recorded, then emits changed for its source", async () => {
     const { fake, handlers } = handlersFor()
@@ -192,7 +282,12 @@ describe("a commit", () => {
       const call = fake.calls[fake.calls.length - 1]
       expect(call?.tool, action.id).toBe(action.tool)
       expect(call?.alias, action.id).toBe("work")
-      expect(recorded.sent, action.id).toEqual([{ event: "changed", data: { capability: action.capability, account: "work", reason: action.commit.replace(/^commit_/, "") } }])
+      const reason = action.commit.replace(/^commit_/, "")
+      const expected = [action.capability, ...(action.alsoCapabilities ?? [])].map((capability) => ({
+        event: "changed",
+        data: { capability, account: "work", reason },
+      }))
+      expect(recorded.sent, action.id).toEqual(expected)
     }
   })
 
@@ -204,7 +299,19 @@ describe("a commit", () => {
     await handlers[action.commit]!.run({ planId: "plan_1" }, { ...methodCall("work"), plan: preview, bus: writer } as never)
     const call = fake.calls.find((entry) => entry.tool === action.tool)
     expect(call?.input).toEqual((preview["vendor"] as { input: unknown }).input)
-    expect(call?.input).toEqual({ timeZone: "Europe/London", events: [{ summary: "Sync", period: { start: { dateTime: "2026-11-24T09:00:00.000Z", timeZone: "Europe/London" }, end: { dateTime: "2026-11-24T09:30:00.000Z", timeZone: "Europe/London" } } }] })
+    expect(call?.input).toEqual({
+      timeZone: "Europe/London",
+      events: [
+        {
+          summary: "Sync",
+          period: {
+            type: "DATE_TIME",
+            start: { dateTime: "2026-11-24T09:00:00.000Z", timeZone: "Europe/London" },
+            end: { dateTime: "2026-11-24T09:30:00.000Z", timeZone: "Europe/London" },
+          },
+        },
+      ],
+    })
   })
 
   test("refuses a plan that is not this action's, or that names another tool", async () => {
