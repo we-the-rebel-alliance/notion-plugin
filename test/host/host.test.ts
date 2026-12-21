@@ -32,8 +32,34 @@ describe("the built plugin on the real OpenCode host", () => {
       expect(run.definition?.id).toBe("notion")
       expect(run.namespace?.name).toBe("notion")
       expect(run.rpc?.id).toBe("notion")
-      expect(run.rpc?.events).toEqual(["account"])
-      expect(run.tools.map((tool) => tool.name).sort()).toEqual(["accounts_list", "events_list", "plan_revoke", "probe", "revoke", "status"])
+      expect(run.rpc?.events).toEqual(["changed", "account"])
+      const expected = [
+        "accounts_list",
+        "calendar_agenda",
+        "commit_calendar_cancel",
+        "commit_calendar_create",
+        "commit_calendar_update",
+        "commit_comment",
+        "commit_meeting_note_create",
+        "commit_page_create",
+        "commit_page_delete",
+        "commit_page_update",
+        "databases_read",
+        "events_list",
+        "plan_calendar_cancel",
+        "plan_calendar_create",
+        "plan_calendar_update",
+        "plan_comment",
+        "plan_meeting_note_create",
+        "plan_page_create",
+        "plan_page_delete",
+        "plan_page_update",
+        "plan_revoke",
+        "probe",
+        "revoke",
+        "status",
+      ]
+      expect(run.tools.map((tool) => tool.name).sort()).toEqual(expected)
 
       const missing = await run.call("events_list", {}, {})
       expect(missing).toMatchObject({ ok: false, code: "ACCOUNT_REQUIRED" })

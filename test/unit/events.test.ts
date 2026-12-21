@@ -144,7 +144,7 @@ describe("events_list", () => {
     const filled: Edited[] = Array.from({ length: 50 }, (_, index) => ({ id: `p-${index}`, t: above, type: "page", title: `Page ${index}`, url: null }))
     const read = {
       async search(request: SearchRequest): Promise<Searched> {
-        const end = request.filters.last_edited_date_range.end_date
+        const end = request.filters.last_edited_date_range?.end_date
         if (end === "2026-01-09") return { items: [older], count: 1 }
         if (end === "2026-01-10" || end === undefined) return { items: filled, count: 50 }
         return { items: [], count: 0 }

@@ -18,9 +18,16 @@ People and teams who work in Notion from an OpenCode agent. The plugin registers
 alias: `notion` for `default`, `notion-<alias>` for every other alias. Each has its own sign-in, so an agent can reach
 two workspaces at once without one alias's credential reaching the other's tools.
 
-The plugin adds four things to Notion's own tools:
+The plugin adds these to Notion's own tools:
 
 - `events_list`, the pages and databases an account created or edited, by last edit, with a cursor and no page content.
+  It reads the `notion.pages` events source.
+- `calendar_agenda`, one window of the account's Notion calendars as an agenda of at most fifty events. It reads the
+  `notion.calendar` snapshot.
+- `databases_read`, the account's databases, or one database's rows as a table. It reads the `notion.databases` snapshot.
+- Eight typed actions beside `notion.revoke`, each a preview and a commit that calls one vendor tool: a comment, a page
+  create, update and delete, a meeting note, and a calendar create, update and cancel. Each names the effect it really
+  has, so a person sees whether it notifies someone, stays local or cannot be undone.
 - `probe`, the signed-in owner and workspace for one alias.
 - `status` and the `/notion` command, every alias, its state and one next step.
 - Two skills, `notion` and `notion-write`, that say which tool to reach for and how to change a page.

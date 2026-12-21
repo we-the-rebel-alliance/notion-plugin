@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+Two high-value snapshot sources beside `notion.pages`, and eight typed preview-then-commit actions beside
+`notion.revoke`, all over the existing Notion MCP tool bridge:
+
+- **`notion.calendar`:** a `calendar` snapshot with `agenda` output, read by `calendar_agenda` through
+  `notion-calendar-list-events`. It names its window with `from` and `to` (or a seven-day default from now) and answers
+  at most fifty events, oldest first, with their place, calendar and https links. `signals: ["bus"]`, private, 64 KB.
+  It reads Notion Calendar, never another calendar product, and an answer it cannot read is `UNAVAILABLE` rather than
+  an invented empty agenda.
+- **`notion.databases`:** a `document` snapshot with `table` output, read by `databases_read` through
+  `notion-query-data-sources` (and `notion-search` to list databases). Without `database` it lists the databases the
+  person can see, newest edit first, with no sort or date filter, so a Free or Plus workspace still answers; with a
+  data source URL or id it answers that database's rows, one column per property. Each property name becomes a column
+  key the contract's table accepts (letters, digits, underscore and hyphen, at most 40, made unique) and a label of at
+  most 40, so "Due Date" and "date:Due:start" are read; a row with no id takes the one at the end of its URL. Private,
+  64 KB.
+- **Eight actions,** each `plan_<name>` -> `commit_<name>` with a single-use `planId`, account binding and a bus
+  `changed` emission: `notion.comment` (notify/send), `notion.page-create` (notify/write), `notion.page-update`
+  (local/write), `notion.page-delete` (irreversible/delete), `notion.meeting-note-create` (local/write),
+  `notion.calendar-create` (notify/send), `notion.calendar-update` (notify/send) and `notion.calendar-cancel`
+  (irreversible/delete). A preview writes nothing and calls Notion not at all; a commit runs the stored vendor call
+  through the alias's MCP server, so the account's sign-in and OpenCode's rules still apply. Each preview builds the
+  vendor's exact shape: a calendar period names its type, a calendar update nests its event and names `UPDATE` or
+  `RSVP`, and a page update sends only the field its command takes. A page write also emits `changed` for the databases
+  it reaches.
+- **One declaration:** `ACTIONS` in `src/actions.ts` renders what `package.json` carries, and a unit test fails when
+  the two drift apart.
+- **`probe`** answers the source it is asked about, from `pages` to `calendar` and `databases`.
+- Every pre-existing `mcp:*` row and its `effect: "ask"` narrowing is unchanged; the fixture, docs, skills, AGENTS.md,
+  bundle and tests follow.
+
 ## 0.0.11 (2026-12-20)
 
 - Export `presentation.v1.json` and the SVG and PNG icons for neutral and branded hosts.

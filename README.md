@@ -37,9 +37,11 @@ plugin-contract · MCP · OpenMono docs
 
 Notion's pages, databases, comments, files and calendar in an OpenCode agent, through Notion's own MCP server. The
 plugin gives each Notion account alias its own vendor MCP server, so an agent can reach two workspaces at once without
-one alias's sign-in reaching the other's tools, and it adds `events_list`: the pages and databases an account created
-or edited, by last edit. It is for people who work in Notion from OpenCode, and for teams whose agents read and change
-their workspace.
+one alias's sign-in reaching the other's tools. It adds three sources: `events_list`, the pages and databases an
+account created or edited, by last edit; `calendar_agenda`, one window of the account's Notion calendars; and
+`databases_read`, the account's databases, or one database's rows as a table. It adds eight typed actions beside
+`notion.revoke`, each a preview a person confirms before a commit runs it. It is for people who work in Notion from
+OpenCode, and for teams whose agents read and change their workspace.
 
 ## What it does
 
@@ -47,6 +49,9 @@ their workspace.
 - Reads and writes comments, files, folders and suggested edits, and reads calendars and meeting notes through the same
   tools.
 - Follows the pages and databases an account created or edited as a cursor-based feed an automation can read.
+- Reads one window of the account's Notion calendars as an agenda, and a database's rows as a table.
+- Offers eight typed actions, from a comment to a calendar cancellation, each previewed and then committed by its
+  single-use plan, with the effect it really has: notify, local or irreversible.
 - Shows every alias, its state and one next step in one place: the `/notion` command and the `status` tool.
 - Keeps reads and changes apart: reads run at every access level, changes ask or are off.
 - Ships two skills, `notion` and `notion-write`, that tell the agent which tool to reach for and how to change a page.
@@ -160,6 +165,24 @@ The plugin's contract surface, generated from `package.json`.
 | `events_list` | read | optional | `notion-get-self`, `notion-search` |
 | `plan_revoke` | read | optional | none |
 | `revoke` | write | optional | none |
+| `plan_comment` | read | optional | none |
+| `commit_comment` | send | optional | `notion-create-comment` |
+| `plan_page_create` | read | optional | none |
+| `commit_page_create` | write | optional | `notion-create-pages` |
+| `plan_page_update` | read | optional | none |
+| `commit_page_update` | write | optional | `notion-update-page` |
+| `plan_page_delete` | read | optional | none |
+| `commit_page_delete` | delete | optional | `notion-delete-pages` |
+| `plan_meeting_note_create` | read | optional | none |
+| `commit_meeting_note_create` | write | optional | `notion-create-meeting-note` |
+| `plan_calendar_create` | read | optional | none |
+| `commit_calendar_create` | send | optional | `notion-calendar-create-events` |
+| `plan_calendar_update` | read | optional | none |
+| `commit_calendar_update` | send | optional | `notion-calendar-update-events` |
+| `plan_calendar_cancel` | read | optional | none |
+| `commit_calendar_cancel` | delete | optional | `notion-calendar-cancel-events` |
+| `calendar_agenda` | read | optional | `notion-calendar-list-events` |
+| `databases_read` | read | optional | `notion-query-data-sources`, `notion-search` |
 | `mcp:notion-ai-search` | read | none | none |
 | `mcp:notion-connector-search` | read | none | none |
 | `mcp:notion-calendar-cancel-events` | delete | none | none |
@@ -245,16 +268,26 @@ The plugin's contract surface, generated from `package.json`.
 | Source | Kind | Reads or output | Method | Cost |
 |---|---|---|---|---|
 | `notion.pages` | events | `doc` | `events_list` | free |
+| `notion.calendar` | snapshot | `agenda` | `calendar_agenda` | free |
+| `notion.databases` | snapshot | `table` | `databases_read` | free |
 
 ### Actions
 
 | Action | Effect | Preview | Commit |
 |---|---|---|---|
 | `notion.revoke` | local | `plan_revoke` | `revoke` |
+| `notion.comment` | notify | `plan_comment` | `commit_comment` |
+| `notion.page-create` | notify | `plan_page_create` | `commit_page_create` |
+| `notion.page-update` | local | `plan_page_update` | `commit_page_update` |
+| `notion.page-delete` | irreversible | `plan_page_delete` | `commit_page_delete` |
+| `notion.meeting-note-create` | local | `plan_meeting_note_create` | `commit_meeting_note_create` |
+| `notion.calendar-create` | notify | `plan_calendar_create` | `commit_calendar_create` |
+| `notion.calendar-update` | notify | `plan_calendar_update` | `commit_calendar_update` |
+| `notion.calendar-cancel` | irreversible | `plan_calendar_cancel` | `commit_calendar_cancel` |
 
 ### Bus events
 
-`rpc.notion.account`
+`rpc.notion.changed`, `rpc.notion.account`
 <!-- /generated:capabilities -->
 
 ## Errors

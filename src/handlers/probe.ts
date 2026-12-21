@@ -2,17 +2,22 @@ import { PROBE_SCHEMA, parseProbeInput, probeResult } from "@we-the-rebel-allian
 import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { RegisterError, refusal, type MethodCall, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { Identity, NotionReader } from "../provider/notion.ts"
-import { SOURCE } from "./events.ts"
+import { SOURCE as CALENDAR } from "./calendar.ts"
+import { SOURCE as DATABASES } from "./databases.ts"
+import { SOURCE as PAGES } from "./events.ts"
+
+/** Every source this plugin declares, in the manifest's order; a probe names one of them and answers it. */
+export const SOURCES: readonly string[] = [PAGES, CALENDAR, DATABASES]
 
 const PROBE_DESCRIPTION =
-  "For a consumer binding Notion's pages source, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. " +
-  "It returns the owner and the workspace as an organisation; no page or database content is read."
+  "For a consumer binding one of Notion's sources, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. " +
+  "It answers the source it was asked about, with the owner and the workspace as an organisation; no page, database or calendar content is read."
 
 const PROBE_INPUT = {
   type: "object",
   additionalProperties: false,
   properties: {
-    source: { type: "string", enum: [SOURCE], description: "The source to probe; pages." },
+    source: { type: "string", enum: [...SOURCES], description: "The source to probe: pages, calendar or databases." },
   },
 } as const satisfies JsonSchema
 
@@ -20,6 +25,9 @@ const invalidInput = (problems: readonly string[]) =>
   new RegisterError(
     refusal("INPUT_INVALID", `The probe input is invalid: ${problems.join("; ")}`, "Pass only source, as the method's schema describes."),
   )
+
+const sourceUnknown = () =>
+  new RegisterError(refusal("SOURCE_UNKNOWN", `This plugin declares ${SOURCES.join(", ")}, and no other source`, `Leave source out for ${PAGES}, or pass one of ${SOURCES.join(", ")}.`))
 
 /** The `probe` handler: one identity read for the alias, no content, and the workspace as an organisation. */
 export function probeHandler(
@@ -33,14 +41,13 @@ export function probeHandler(
     async run(input, call) {
       const parsed = parseProbeInput(input)
       if (!parsed.ok) throw invalidInput(parsed.problems)
-      if (parsed.value.source !== undefined && parsed.value.source !== SOURCE) {
-        throw new RegisterError(refusal("SOURCE_UNKNOWN", "This plugin lists one source, pages", 'Leave source out, or pass "pages".'))
-      }
+      const asked = parsed.value.source ?? PAGES
+      if (!SOURCES.includes(asked)) throw sourceUnknown()
       const reader = provider.reader(call.account, call)
       const identity = await identities.resolve(call.account, () => reader.identity())
       const orgs = identity.workspace === undefined ? undefined : [{ id: `notion-workspace:${identity.workspace.id}`, label: identity.workspace.label }]
       return probeResult({
-        source: SOURCE,
+        source: asked,
         account: call.account,
         owner: { ...identity.owner, ...(orgs === undefined ? {} : { orgs }) },
       })

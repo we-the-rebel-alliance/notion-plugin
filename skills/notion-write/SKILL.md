@@ -1,6 +1,6 @@
 ---
 name: notion-write
-description: "Load before a Notion change: create or edit a page, database or view, comment, suggested edit, file, calendar event, move, duplicate, restore or delete. Every change is a pass-through tool of the signed-in account; confirm what it changes and whom it reaches."
+description: "Load before a Notion change: create or edit a page, database or view, comment, suggested edit, file, calendar event, move, duplicate, restore or delete. Plan the change first, then commit its planId; every change reaches Notion through the signed-in account, and some notify other people."
 ---
 # Changes in Notion
 
@@ -9,8 +9,9 @@ person asked for it.
 
 ## Confirm what it changes
 
-Before the call, write one sentence in your reply naming the page, database or event, what the call changes, and whom it
-reaches. The call follows in the same turn.
+For the eight actions this plugin owns, plan first: call `plan_<name>`, show its `changes` and `reaches`, and commit
+its `planId` only once the person agrees. The plan writes nothing. For any other write, write one sentence in your reply
+naming the page, database or event, what the call changes, and whom it reaches; the call follows in the same turn.
 
 - A content, property or view change reaches everyone who can see the page or database.
 - `tools["notion-work"]["notion-move-pages"]` changes who inherits access: people can gain or lose it.
@@ -20,6 +21,21 @@ reaches. The call follows in the same turn.
 
 `access: "all"` allows the call; `ask-changes` prompts the person first; `read-only` refuses it. A declined call changes
 nothing: say so and offer a draft or a retry, never a workaround.
+
+## Planned actions
+
+| Action | Plan, then commit | Effect |
+| --- | --- | --- |
+| `notion.comment` | `plan_comment`, `commit_comment` | notify |
+| `notion.page-create` | `plan_page_create`, `commit_page_create` | notify |
+| `notion.page-update` | `plan_page_update`, `commit_page_update` | local |
+| `notion.page-delete` | `plan_page_delete`, `commit_page_delete` | irreversible |
+| `notion.meeting-note-create` | `plan_meeting_note_create`, `commit_meeting_note_create` | local |
+| `notion.calendar-create` | `plan_calendar_create`, `commit_calendar_create` | notify |
+| `notion.calendar-update` | `plan_calendar_update`, `commit_calendar_update` | notify |
+| `notion.calendar-cancel` | `plan_calendar_cancel`, `commit_calendar_cancel` | irreversible |
+
+A `planId` is single use. Never commit one twice, and never carry one to another account: it is refused.
 
 ## Tools
 

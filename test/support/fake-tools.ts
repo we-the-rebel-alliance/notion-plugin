@@ -10,6 +10,27 @@ export interface FakePage {
   readonly url?: string
 }
 
+/** One event on a fake calendar, as Notion Calendar's read lists it. */
+export interface FakeEvent {
+  readonly accountId: string
+  readonly calendarId: string
+  readonly eventId: string
+  readonly summary: string
+  /** An ISO date-time with a zone, or a date alone for a whole-day event. */
+  readonly start: string
+  readonly end?: string
+  readonly location?: string
+  readonly joinUrl?: string
+  readonly url?: string
+}
+
+/** One row of a fake data source, as `notion-query-data-sources` answers a rows read. A row may omit its id, as a real answer can. */
+export interface FakeRow {
+  readonly id?: string
+  readonly url?: string
+  readonly properties: Readonly<Record<string, unknown>>
+}
+
 export interface FakeWorkspace {
   readonly id: string
   readonly name?: string
@@ -21,6 +42,11 @@ export interface FakeWorkspace {
   readonly failure?: string
   /** Add one result that cannot be placed in time, to prove the page's gap. */
   readonly malformed?: boolean
+  /** The events a calendar read answers, and the rows a data source read answers. */
+  readonly events?: readonly FakeEvent[]
+  readonly rows?: Readonly<Record<string, readonly FakeRow[]>>
+  /** The tools a write answers as Notion's own failure; a tool named here refuses. */
+  readonly writeFailure?: Readonly<Record<string, string>>
 }
 
 export interface FakeOptions {
@@ -47,9 +73,81 @@ const serverOf = (alias: string) => (alias === "default" ? "notion" : `notion-${
 /** A whole UTC day of a timestamp, as the fake search's date filter compares it. */
 const dayOf = (timestamp: string) => timestamp.slice(0, 10)
 
+/** The writes a fake workspace accepts, each answering an object of Notion's own shape. */
+const WRITES: readonly string[] = [
+  "notion-create-comment",
+  "notion-create-pages",
+  "notion-update-page",
+  "notion-delete-pages",
+  "notion-create-meeting-note",
+  "notion-calendar-create-events",
+  "notion-calendar-update-events",
+  "notion-calendar-cancel-events",
+]
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+
+/** One period end as Notion writes it: a date alone is a whole-day event, anything else a date-time. */
+const endpointOf = (at: string) => (DATE_ONLY.test(at) ? { date: at } : { dateTime: at })
+
+/** The event an update names, nested under `event` as the vendor takes it. */
+const fixEvent = (update: unknown): Record<string, unknown> | undefined => (record(update) && record(update["event"]) ? update["event"] : undefined)
+
+/** Refuse a calendar write whose shape is not the vendor's, so a test proves the plugin sends what Notion takes. */
+function calendarShape(tool: string, input: Record<string, unknown>): void {
+  const updates = tool === "notion-calendar-update-events" ? input["updates"] : tool === "notion-calendar-cancel-events" ? input["events"] : undefined
+  if (updates !== undefined) {
+    if (!Array.isArray(updates) || updates.length === 0) throw new Error(`${tool} needs a non-empty list`)
+    for (const entry of updates) {
+      const event = tool === "notion-calendar-update-events" ? fixEvent(entry) : entry
+      if (!record(event) || !record(event["calendar"]) || typeof event["eventId"] !== "string") throw new Error(`${tool} needs each event nested under event with its calendar and eventId`)
+    }
+  }
+  if (tool === "notion-calendar-update-events" && Array.isArray(updates)) {
+    for (const entry of updates) {
+      if (!record(entry) || (entry["updateType"] !== "UPDATE" && entry["updateType"] !== "RSVP")) throw new Error("updateType must be UPDATE or RSVP")
+      const period = record(entry["update"]) && record(entry["update"]["period"]) ? entry["update"]["period"] : undefined
+      if (period !== undefined && period["type"] !== "DATE_TIME") throw new Error("a period needs type DATE_TIME")
+    }
+  }
+  const events = tool === "notion-calendar-create-events" ? input["events"] : undefined
+  if (Array.isArray(events)) {
+    for (const event of events) {
+      const period = record(event) && record(event["period"]) ? event["period"] : undefined
+      if (period === undefined || period["type"] !== "DATE_TIME") throw new Error("a period needs type DATE_TIME")
+    }
+  }
+}
+
+/** Notion's answer to one write, from the input it was given: invented ids, and no content echoed back. */
+function writeAnswer(tool: string, input: Record<string, unknown>): unknown {
+  if (tool === "notion-create-comment") return { object: "comment", id: "comment-1", page_id: input["page_id"], markdown: input["markdown"] }
+  if (tool === "notion-create-pages") {
+    const pages = Array.isArray(input["pages"]) ? input["pages"] : []
+    return { object: "list", results: pages.map((_page, index) => ({ object: "page", id: `page-new-${index + 1}`, url: `https://app.notion.com/p/page-new-${index + 1}` })) }
+  }
+  if (tool === "notion-update-page") return { object: "page", id: input["page_id"], command: input["command"], updated: true }
+  if (tool === "notion-delete-pages") {
+    const ids = Array.isArray(input["page_ids"]) ? input["page_ids"] : []
+    return { object: "list", trashed: ids.map((id) => ({ id, in_trash: true })) }
+  }
+  if (tool === "notion-create-meeting-note") return { object: "page", id: "meeting-note-1", title: input["title"], url: "https://app.notion.com/p/meeting-note-1" }
+  if (tool === "notion-calendar-create-events") {
+    const events = Array.isArray(input["events"]) ? input["events"] : []
+    return { events: events.map((_event, index) => ({ eventId: `event-new-${index + 1}`, status: "confirmed" })) }
+  }
+  if (tool === "notion-calendar-update-events") {
+    const updates = Array.isArray(input["updates"]) ? input["updates"] : []
+    return { updates: updates.map((update, index) => ({ eventId: fixEvent(update)?.eventId ?? `event-new-${index + 1}`, status: "updated" })) }
+  }
+  const events = Array.isArray(input["events"]) ? input["events"] : []
+  return { events: events.map((_event, index) => ({ eventId: `event-new-${index + 1}`, status: "cancelled" })) }
+}
+
 /**
  * A fake of OpenCode's MCP boundary: one tool entry per alias's server, with `notion-get-self` and `notion-search`
- * answering the invented workspace deterministically. The provider under test is the real one.
+ * answering the invented workspace deterministically, beside the calendar, data source and write tools the plugin's
+ * own methods call. The provider under test is the real one.
  */
 export function createFakeTools(options: FakeOptions): FakeTools {
   const calls: ToolCall[] = []
@@ -59,8 +157,8 @@ export function createFakeTools(options: FakeOptions): FakeTools {
     const server = serverOf(alias)
     const status = workspace.status ?? "connected"
     if (status !== "connected") continue
-    const fail = (tool: string) => {
-      const error = new Error(workspace.failure ?? `${tool} failed`) as Error & { _tag: string }
+    const fail = (tool: string, message?: string) => {
+      const error = new Error(message ?? workspace.failure ?? `${tool} failed`) as Error & { _tag: string }
       error._tag = "Tool.Error"
       return error
     }
@@ -97,9 +195,11 @@ export function createFakeTools(options: FakeOptions): FakeTools {
         const end = typeof range["end_date"] === "string" ? range["end_date"] : undefined
         const edited = Array.isArray(filters["edited_by_user_ids"]) && filters["edited_by_user_ids"].includes("me")
         const created = Array.isArray(filters["created_by_user_ids"]) && filters["created_by_user_ids"].includes("me")
+        // A listing read sends no author filter and asks for every kind; it gets the whole workspace.
+        const unfiltered = !edited && !created
         const author = edited ? "edited_by" : created ? "created_by" : undefined
         const listed: Record<string, unknown>[] = workspace.pages
-          .filter((page) => (author === undefined ? false : page[author] === workspace.user.id))
+          .filter((page) => (unfiltered ? true : author === undefined ? false : page[author] === workspace.user.id))
           .filter((page) => dayOf(page.edited_at) >= start && (end === undefined || dayOf(page.edited_at) <= end))
           .sort((left, right) => right.edited_at.localeCompare(left.edited_at))
           .slice(0, 50)
@@ -112,12 +212,64 @@ export function createFakeTools(options: FakeOptions): FakeTools {
             timestamp: page.edited_at,
           }))
         if (workspace.malformed === true) listed.push({ object: "page", id: "not-a-page-id", timestamp: "not-a-time" })
-        if (workspace.plan === "free") {
+        if (workspace.plan === "free" && !unfiltered) {
           return { output: { type: "workspace_search", notices: ["The sort option was omitted on this plan."], results: listed } }
         }
         return { output: { type: "workspace_search", results: listed } }
       },
     })
+    entries.push({
+      id: `${server}_notion-calendar-list-events`,
+      name: "notion-calendar-list-events",
+      execute: async (input) => {
+        calls.push({ alias, tool: "notion-calendar-list-events", input })
+        const range = record(input) ? input : {}
+        const from = typeof range["timeMin"] === "string" ? Date.parse(range["timeMin"]) : Number.NEGATIVE_INFINITY
+        const to = typeof range["timeMax"] === "string" ? Date.parse(range["timeMax"]) : Number.POSITIVE_INFINITY
+        const events = (workspace.events ?? [])
+          .filter((event) => {
+            const at = Date.parse(event.start)
+            return Number.isNaN(at) || (at >= from && at <= to)
+          })
+          .map((event) => ({
+            calendar: { accountId: event.accountId, calendarId: event.calendarId },
+            eventId: event.eventId,
+            summary: event.summary,
+            // A date alone is a whole-day event, which Notion writes as `date`; a date-time is written as `dateTime`.
+            period: { start: endpointOf(event.start), end: event.end === undefined ? undefined : endpointOf(event.end) },
+            ...(event.location === undefined ? {} : { location: event.location }),
+            ...(event.joinUrl === undefined ? {} : { conferenceUrl: event.joinUrl }),
+            ...(event.url === undefined ? {} : { htmlLink: event.url }),
+          }))
+        return { output: { events } }
+      },
+    })
+    entries.push({
+      id: `${server}_notion-query-data-sources`,
+      name: "notion-query-data-sources",
+      execute: async (input) => {
+        calls.push({ alias, tool: "notion-query-data-sources", input })
+        const data = record(input) && record(input["data"]) ? input["data"] : {}
+        const source = typeof data["data_source_url"] === "string" ? data["data_source_url"] : undefined
+        const rows = source === undefined ? [] : (workspace.rows?.[source] ?? [])
+        const limit = typeof data["limit"] === "number" ? data["limit"] : 50
+        return { output: { rows: rows.slice(0, limit).map((row) => ({ ...(row.id === undefined ? {} : { id: row.id }), url: row.url ?? `https://app.notion.com/p/${row.id ?? "unnamed"}`, properties: row.properties })) } }
+      },
+    })
+    for (const tool of WRITES) {
+      entries.push({
+        id: `${server}_${tool}`,
+        name: tool,
+        execute: async (input) => {
+          calls.push({ alias, tool, input })
+          const refused = workspace.writeFailure?.[tool]
+          if (refused !== undefined) throw fail(tool, refused)
+          const held = record(input) ? input : {}
+          calendarShape(tool, held)
+          return { output: writeAnswer(tool, held) }
+        },
+      })
+    }
   }
 
   const tool = {

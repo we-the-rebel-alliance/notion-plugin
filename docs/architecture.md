@@ -2,7 +2,8 @@
 
 The plugin is a thin layer over Notion's official MCP server. OpenCode owns the MCP transport, OAuth, credentials,
 permission asks and tool execution. The contract owns the manifest, accounts, access rules, doors, status and errors.
-The plugin owns what only it knows: the per-alias server names, the pages source, the provider reads and one status view.
+The plugin owns what only it knows: the per-alias server names, three sources, eight typed actions, the provider reads
+and one status view.
 
 ## Layers
 
@@ -14,8 +15,11 @@ The plugin owns what only it knows: the per-alias server names, the pages source
 | `src/provider/server.ts` | The one Notion MCP URL, the pinned OAuth scope and the remote server config |
 | `src/provider/notion.ts` | The provider client: alias → server → MCP tool, error mapping, `notion-get-self` identity and `notion-search` parsing |
 | `src/provider/identity.ts` | The per-alias identity cache |
+| `src/actions.ts` | The eight actions: one plan and one commit each, the one declaration `package.json` renders |
 | `src/handlers/events.ts` | `events_list`: the search walk, last-edit ordering, the plan gate, gaps, the URL filter and the cursor |
-| `src/handlers/probe.ts` | `probe`: one identity read per alias, no content |
+| `src/handlers/calendar.ts` | `calendar_agenda`: one window of the account's calendars as the contract's `agenda` |
+| `src/handlers/databases.ts` | `databases_read`: the account's databases, or one database's rows as the contract's `table` |
+| `src/handlers/probe.ts` | `probe`: one identity read per alias, no content, answering the source it was asked about |
 | `src/handlers/status.ts` | `status`: host, state, one entry per alias and one next step |
 | `src/skills.ts` | Reads and checks every `skills/*/SKILL.md` as YAML; setup calls it before anything registers, then `registerSkills` adds them through `ctx.skill.transform` |
 | `src/status.ts` | The `/notion` command view, which renders the same status answer |

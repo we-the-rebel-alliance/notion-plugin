@@ -3,7 +3,10 @@ import { accessLevel, rulesFor, unguardedAgents } from "@we-the-rebel-alliance/p
 import { accountName, redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
 import { registerNotionAccounts, type ServerSource } from "./accounts.ts"
+import { actionHandlers } from "./actions.ts"
 import { accountsListHandler } from "./handlers/accounts-list.ts"
+import { calendarAgendaHandler } from "./handlers/calendar.ts"
+import { databasesReadHandler } from "./handlers/databases.ts"
 import { eventsHandler } from "./handlers/events.ts"
 import { probeHandler } from "./handlers/probe.ts"
 import { planRevokeHandler, revokeHandler } from "./handlers/revoke.ts"
@@ -46,6 +49,8 @@ export default Plugin.define({
       accounts_list: accountsListHandler({ aliases: accounts.aliases, mcp: ctx.mcp, provider, identities: cache }),
       probe: probeHandler(provider, cache),
       events_list: eventsHandler(provider, cache),
+      calendar_agenda: calendarAgendaHandler(provider),
+      databases_read: databasesReadHandler(provider),
       plan_revoke: planRevokeHandler(),
       revoke: revokeHandler({
         clearIdentity: (alias) => cache.clear(alias),
@@ -65,6 +70,7 @@ export default Plugin.define({
             .catch(() => undefined)
         },
       }),
+      ...actionHandlers(provider),
     }
     const registration = await register(ctx, manifest, handlers, { telemetry: { version } })
     const skillsRegistration = await registerSkills(ctx, skills)
