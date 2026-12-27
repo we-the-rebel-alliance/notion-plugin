@@ -106,11 +106,12 @@ and leaves the plan spent so a duplicate cannot run it again. It never retries a
 its result is kept in `opencode/plugin-data/notion/execution.sqlite` inside the person's data folder (`$XDG_DATA_HOME`,
 otherwise `~/.local/share`), readable only by that person's account. It holds the whole preview, with message text and
 names and whatever the question shortens, and no sign-in token or key. A plan can be committed for 15 minutes, including
-after a restart, and the commit asks as always; an uncommitted preview is deleted at the next preview after its 15
-minutes, but a restart or a late commit attempt can keep it for seven more days, a finished one goes after seven days,
-and one whose outcome is unknown stays so nothing is sent twice. A cursor is bound to the exact resolved workspace
-issuer, provider subject and alias instance; an alias replacement or identity drift refuses it before any provider
-search call, and a clear rejects any identity read still in flight rather than storing its late answer.
+after a restart, and the commit asks as always; a preview's content is deleted when its commit ends, or at the next
+preview or start after its 15 minutes if nobody commits it; its ids and times and the answer of a successful commit stay
+for at least seven days, and a commit with an unknown outcome stays on record without the content, so nothing is sent
+twice. A cursor is bound to the exact resolved workspace issuer, provider subject and alias instance; an alias
+replacement or identity drift refuses it before any provider search call, and a clear rejects any identity read still in
+flight rather than storing its late answer.
 
 Every other write is one of Notion's pass-through MCP tools, which the vendor's server registers and OpenCode runs. The
 plugin has no preview for those and never sees their progress. For an action-backed vendor tool, the vendor's own tool
