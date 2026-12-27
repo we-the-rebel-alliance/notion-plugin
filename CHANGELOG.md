@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.0-beta.4 (2026-12-27)
+
+- **Events backfill:** `events_list` no longer drops older pages as a permanent `window-truncated` hole when a walk
+  reaches `MAX_SEARCHES`. It now stores resumable checkpoints in the cursor and returns `more: true` until the whole
+  window has been read, oldest first.
+- **Rate limits:** HTTP `429` and `Retry-After` responses (including MCP `isError` and `structuredContent` payloads)
+  are classified as `RATE_LIMITED` using a linear-time bounded scan over 4,096 characters with strict parsing for
+  seconds, explicit units (`ms`, `s`, `min`, `h`), unquoted and quoted HTTP-dates and ISO-8601 date-times (capped at
+  `86400` seconds). A mid-walk rate limit saves backward progress in the cursor, including on resumed segments, without
+  re-emitting newer pages endlessly.
+- **Cursor revision safety:** `notion.pages` keeps strict `rev === revision` matching so a cursor from a higher
+  pre-restart revision cannot revive after a restart or be accepted after later in-process clears or replacements. Clean
+  restarts at the same revision continue to resume when the exact binding hash, workspace issuer and user subject match.
+
 ## 0.0.0-beta.3 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.

@@ -6,7 +6,7 @@ five lines.
 - **For:** people and teams who work in Notion from an OpenCode agent.
 - **Not for:** a shared memory across sessions and services; a separate shared recall service owns that.
 - **Publishes:** GitHub releases tagged `v<version>` with the packed tarball, its conformance report and `SHA256SUMS`.
-  `v0.0.0-beta.3` is a beta release for OpenCode 2.6.7.
+  `v0.0.0-beta.4` is a beta release for OpenCode 2.6.7.
 - **Consumes:** `plugin-contract` `v0.0.0-beta.3`, OpenCode's plugin API `2.6.7` and Notion's MCP server.
 - **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode; `deploy` does not run it.
 
@@ -58,7 +58,7 @@ npm; a consumer pins the tag.
 | `conformance.json` | The `plugin-kit check --json` report: `ok` and every finding from the conformance kit and the repository checks. | The `plugin-kit` report from `plugin-contract` `v0.0.0-beta.3` |
 | `SHA256SUMS` | The SHA-256 digest of the tarball and `conformance.json`. | SHA-256 |
 
-The `0.0.0-beta.3` release installs from the `v0.0.0-beta.3` tag.
+The `0.0.0-beta.4` release installs from the `v0.0.0-beta.4` tag.
 
 ## Consumes
 

@@ -176,22 +176,240 @@ const planMissing = () =>
 const unreadable = (what: string) =>
   failure("UNAVAILABLE", `Notion's notion-search ${what}`, "Call events_list again with the same cursor; if it keeps failing, run /notion status.")
 
+const MAX_REASON_SCAN = 4_096
+const MAX_RETRY_AFTER_SEC = 86_400
+const STRICT_DIGITS = /^\d+$/
+const RATE_LIMIT_REASON =
+  /rate[_ -]?limit|too many requests|\bhttp(?:\/\d(?:\.\d)?)?\s+429\b|(?:^|[{,;\s"'])(?:status(?:[_ -]?code)?|code|error)["']?\s*[:=]\s*["']?429\b|^(?:status|error)\s+429\b|\b429\s+(?:too\s+many\s+requests|retry[_ -]?after)\b|^429$/i
+const RETRY_AFTER_KEY = /\b(?:retry[_ -]?after(?:[_ -]?seconds?|[_ -]?sec)?|retryAfter(?:Sec)?)/gi
+const WEEKDAY_PREFIX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/i
+const RETRY_AFTER_DURATION = /^(\d+)(?:\s*(ms|msec|msecs|millisecond|milliseconds|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours))?$/i
+const HTTP_DATE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+(\d{2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})\s+(\d{2}):(\d{2}):(\d{2})\s+GMT$/i
+const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/i
+const MONTHS: Readonly<Record<string, number>> = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11,
+}
+
+const clampRetryAfter = (seconds: number): number | undefined => {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return undefined
+  return Math.min(seconds, MAX_RETRY_AFTER_SEC)
+}
+
+/** Parses an RFC 7231 HTTP-date strictly, rejecting V8 rollover dates like "31 Feb 2027" or "19:01:99 GMT". */
+function parseHttpDate(value: string, now: number): number | undefined {
+  const match = HTTP_DATE.exec(value)
+  if (match === null) return undefined
+  const day = Number(match[1])
+  const month = MONTHS[match[2]!.toLowerCase()]
+  const year = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  if (month === undefined || hour > 23 || minute > 59 || second > 59 || day < 1 || day > 31) return undefined
+  const target = Date.UTC(year, month, day, hour, minute, second)
+  const check = new Date(target)
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== hour ||
+    check.getUTCMinutes() !== minute ||
+    check.getUTCSeconds() !== second
+  ) {
+    return undefined
+  }
+  return clampRetryAfter(Math.ceil((target - now) / 1000))
+}
+
+/** Parses an ISO-8601 date-time with explicit timezone strictly, rejecting rolled calendar dates. */
+function parseIsoDateTime(value: string, now: number): number | undefined {
+  const match = ISO_DATE_TIME.exec(value)
+  if (match === null) return undefined
+  const year = Number(match[1])
+  const month = Number(match[2]) - 1
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const second = Number(match[6])
+  const zone = match[7]!
+  if (month < 0 || month > 11 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return undefined
+  const check = new Date(Date.UTC(year, month, day, hour, minute, second))
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month || check.getUTCDate() !== day) return undefined
+  if (zone !== "Z" && zone !== "z") {
+    const offsetHour = Number(zone.slice(1, 3))
+    const offsetMinute = Number(zone.slice(4, 6))
+    if (offsetHour > 23 || offsetMinute > 59) return undefined
+  }
+  const target = Date.parse(value)
+  if (Number.isNaN(target)) return undefined
+  return clampRetryAfter(Math.ceil((target - now) / 1000))
+}
+
+/** Extracts the trimmed value token following a Retry-After key delimiter in linear time (no backtracking). */
+function readRetryAfterValue(text: string, start: number): { readonly value: string; readonly nextIndex: number } | undefined {
+  let index = start
+  // Optional closing quote around a JSON key like `"retryAfterSec": "30"`.
+  if (text[index] === '"' || text[index] === "'") index += 1
+  const wsStart = index
+  while (index < text.length && (text[index] === " " || text[index] === "\t")) index += 1
+  const hasWhitespace = index > wsStart
+  const delimiter = text[index]
+  if (delimiter === ":" || delimiter === "=") {
+    index += 1
+    while (index < text.length && (text[index] === " " || text[index] === "\t")) index += 1
+  } else if (!hasWhitespace) {
+    return undefined
+  }
+  const quoted = text[index] === '"' || text[index] === "'" ? text[index] : undefined
+  if (quoted !== undefined) index += 1
+  const valueStart = index
+  let sawDateComma = false
+  while (index < text.length) {
+    const ch = text[index]!
+    if (quoted !== undefined) {
+      if (ch === quoted) break
+    } else if (ch === ",") {
+      // Allow the single comma immediately following a 3-letter weekday prefix in an unquoted RFC 7231 HTTP-date.
+      if (!sawDateComma && WEEKDAY_PREFIX.test(text.slice(valueStart, index))) {
+        sawDateComma = true
+        index += 1
+        continue
+      }
+      break
+    } else if (ch === ";" || ch === "}" || ch === "]" || ch === "\r" || ch === "\n" || ch === '"' || ch === "'") {
+      break
+    }
+    index += 1
+  }
+  const nextIndex = quoted !== undefined && text[index] === quoted ? index + 1 : index
+  let value = text.slice(valueStart, index).trim()
+  // Strip a trailing full stop at sentence end without affecting decimals or version strings.
+  if (value.endsWith(".") && !value.endsWith("..")) value = value.slice(0, -1).trim()
+  return value.length === 0 ? undefined : { value, nextIndex }
+}
+
+/** Positive integer seconds parsed strictly from a bounded scan (4,096 chars), capped at 86,400 seconds. */
+function retryAfterFromReason(reason: string, now: number = Date.now()): number | undefined {
+  const bounded = reason.slice(0, MAX_REASON_SCAN)
+  RETRY_AFTER_KEY.lastIndex = 0
+  for (let match = RETRY_AFTER_KEY.exec(bounded); match !== null; match = RETRY_AFTER_KEY.exec(bounded)) {
+    const extracted = readRetryAfterValue(bounded, match.index + match[0].length)
+    if (extracted === undefined) continue
+    // Advance past the scanned value so repeated keys stay linear even inside the bounded slice.
+    if (extracted.nextIndex > RETRY_AFTER_KEY.lastIndex) RETRY_AFTER_KEY.lastIndex = extracted.nextIndex
+    const { value } = extracted
+    const httpDate = parseHttpDate(value, now)
+    if (httpDate !== undefined) return httpDate
+    if (HTTP_DATE.test(value)) continue
+    const isoDate = parseIsoDateTime(value, now)
+    if (isoDate !== undefined) return isoDate
+    if (ISO_DATE_TIME.test(value)) continue
+    const duration = RETRY_AFTER_DURATION.exec(value)
+    if (duration === null) continue
+    const raw = Number(duration[1])
+    if (!Number.isSafeInteger(raw) || raw <= 0) continue
+    const unit = duration[2]?.toLowerCase()
+    if (unit === undefined || unit === "s" || unit === "sec" || unit === "secs" || unit === "second" || unit === "seconds") {
+      return clampRetryAfter(raw)
+    }
+    if (unit === "ms" || unit === "msec" || unit === "msecs" || unit === "millisecond" || unit === "milliseconds") {
+      return clampRetryAfter(Math.ceil(raw / 1000))
+    }
+    if (unit === "m" || unit === "min" || unit === "mins" || unit === "minute" || unit === "minutes") {
+      return raw >= MAX_RETRY_AFTER_SEC / 60 ? MAX_RETRY_AFTER_SEC : clampRetryAfter(raw * 60)
+    }
+    if (unit === "h" || unit === "hr" || unit === "hrs" || unit === "hour" || unit === "hours") {
+      return raw >= MAX_RETRY_AFTER_SEC / 3600 ? MAX_RETRY_AFTER_SEC : clampRetryAfter(raw * 3600)
+    }
+  }
+  return undefined
+}
+
+/** Positive integer retry-after seconds attached directly to an upstream error object, capped at 86,400 seconds. */
+function retryAfterFromError(error: unknown): number | undefined {
+  if (!record(error)) return undefined
+  for (const key of ["retryAfterSec", "retryAfter", "retry_after_seconds"] as const) {
+    const raw = error[key]
+    if (typeof raw === "number") {
+      const clamped = clampRetryAfter(raw)
+      if (clamped !== undefined) return clamped
+    } else if (typeof raw === "string" && STRICT_DIGITS.test(raw)) {
+      const clamped = clampRetryAfter(Number(raw))
+      if (clamped !== undefined) return clamped
+    }
+  }
+  return undefined
+}
+
+function safeJsonText(value: unknown): string | undefined {
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return undefined
+  }
+}
+
+/** Text carried inside an MCP error result payload, capped for linear rate-limit scanning. */
+function errorResultText(result: unknown): string {
+  if (!record(result)) return ""
+  const parts: string[] = []
+  let length = 0
+  const push = (text: string) => {
+    if (length >= MAX_REASON_SCAN || text.length === 0) return
+    const separator = parts.length > 0 ? 1 : 0
+    const remaining = MAX_REASON_SCAN - length - separator
+    if (remaining <= 0) return
+    const slice = text.slice(0, remaining)
+    parts.push(slice)
+    length += separator + slice.length
+  }
+  if (typeof result["output"] === "string") push(result["output"])
+  else if (record(result["output"])) {
+    const text = safeJsonText(result["output"])
+    if (text !== undefined) push(text)
+  }
+  if (record(result["structuredContent"])) {
+    const text = safeJsonText(result["structuredContent"])
+    if (text !== undefined) push(text)
+  }
+  if (typeof result["content"] === "string") push(result["content"])
+  else if (Array.isArray(result["content"])) {
+    for (const part of result["content"]) {
+      if (record(part) && part["type"] === "text" && typeof part["text"] === "string") push(part["text"])
+      if (length >= MAX_REASON_SCAN) break
+    }
+  }
+  return parts.join(" ").slice(0, MAX_REASON_SCAN)
+}
+
 /**
  * Notion's own failure, as the contract's code. A read may be retried after waiting; a write that failed after dispatch
  * is an uncertain outcome, so its next step asks the person to inspect Notion before planning another change. A
  * permission refusal is a `Tool.Error` that carries a cause.
  */
-function upstreamFailed(tool: string, reason: string, mode: "read" | "write" = "read"): ProviderError {
-  const limited = /rate[_ ]limited/i.test(reason)
-  const seconds = Number(/retry_after_seconds\D{0,4}(\d{1,5})/i.exec(reason)?.[1])
+function upstreamFailed(tool: string, reason: string, mode: "read" | "write" = "read", explicitRetryAfterSec?: number): ProviderError {
+  const limited = RATE_LIMIT_REASON.test(reason.slice(0, MAX_REASON_SCAN)) || explicitRetryAfterSec !== undefined
   if (limited) {
+    const retryAfterSec = explicitRetryAfterSec ?? retryAfterFromReason(reason)
+    const wait = retryAfterSec !== undefined ? `Wait ${retryAfterSec} seconds` : "Wait"
     return failure(
       "RATE_LIMITED",
       `Notion's ${tool} answered rate_limited`,
       mode === "write"
-        ? "Wait, then check in Notion whether the change was applied before planning another change; do not repeat the write automatically."
-        : "Wait, then call it again with the same input; make fewer calls at once.",
-      Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined,
+        ? `${wait}, then check in Notion whether the change was applied before planning another change; do not repeat the write automatically.`
+        : `${wait}, then call it again with the same input; make fewer calls at once.`,
+      retryAfterSec,
     )
   }
   if (mode === "write") {
@@ -368,6 +586,10 @@ export function createProvider(options: ProviderOptions): NotionProvider {
         const release = options.allowance?.dispatch(innerId, name)
         try {
           const result: HostResult = await entry.execute(input as never, { ...call, id: innerId } as never)
+          if (record(result) && result["isError"] === true) {
+            const text = errorResultText(result).slice(0, MAX_REASON_SCAN)
+            if (RATE_LIMIT_REASON.test(text)) throw upstreamFailed(tool, text, mode)
+          }
           const answer = answerOf(result)
           if (mode === "write" && answer === undefined) {
             throw upstreamFailed(tool, "returned an empty, error or unreadable result", "write")
@@ -376,7 +598,13 @@ export function createProvider(options: ProviderOptions): NotionProvider {
         } catch (error) {
           if (!options.owned(alias)) throw serverConflict()
           if (permission(error)) throw failure("PERMISSION_DENIED", `The ${alias} account may not read ${tool}`, "Ask the person to allow this account's Notion tool, then call the method again.")
-          if (upstream(error)) throw upstreamFailed(tool, error.message, mode)
+          if (upstream(error)) {
+            const status = record(error) ? error["status"] : undefined
+            const retryAfter = retryAfterFromError(error)
+            const bounded = error.message.slice(0, MAX_REASON_SCAN)
+            const message = status === 429 && !RATE_LIMIT_REASON.test(bounded) ? `HTTP 429 ${bounded}` : error.message
+            throw upstreamFailed(tool, message, mode, retryAfter)
+          }
           throw error
         } finally {
           release?.()
