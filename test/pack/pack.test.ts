@@ -78,18 +78,18 @@ describe("the packed plugin", () => {
     run("npm", ["install", tarball, "--ignore-scripts", "--no-audit", "--no-fund", "--offline"], project)
     const installed = join(project, "node_modules", ...pkg.name.split("/"))
 
-    // The installed package is the manifest source: v2, 0.0.0-beta.2, exact 2.6.7 host with empty tested.
-    const manifest = readInstalledManifest(installed, { version: "0.0.0-beta.2" })
+    // The installed package is the manifest source: v2, 0.0.0-beta.3, exact 2.6.7 host with empty tested.
+    const manifest = readInstalledManifest(installed, { version: "0.0.0-beta.3" })
     expect(manifest.ok, manifest.ok ? "" : manifest.problems.join("; ")).toBe(true)
     if (manifest.ok) {
-      expect(manifest.value.version).toBe("0.0.0-beta.2")
+      expect(manifest.value.version).toBe("0.0.0-beta.3")
       expect(manifest.value.manifest.version).toBe(2)
       expect(manifest.value.manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
       expect(manifest.value.hash).toBe(manifestHash(pkg.capabilities))
       expect(consentHash(pkg.capabilities)).toMatch(/^sha256:[0-9a-f]{64}$/)
     }
     const indexed = indexPresentation(installed)
-    expect(indexed.version).toBe("0.0.0-beta.2")
+    expect(indexed.version).toBe("0.0.0-beta.3")
     expect(indexed.presentation.schemaVersion).toBe(1)
     expect(indexed.artwork.map((art) => art.src)).toEqual(["assets/icon.svg", "assets/icon-128.png", "assets/icon-256.png"])
 
@@ -137,7 +137,7 @@ describe("the packed plugin", () => {
       const status = await runHost.call("status", {}, {})
       expect(status.ok).toBe(true)
       if (status.ok) {
-        expect(status.output).toMatchObject({ name: "notion", version: "0.0.0-beta.2", host: { range: "2.6.7", tested: [] } })
+        expect(status.output).toMatchObject({ name: "notion", version: "0.0.0-beta.3", host: { range: "2.6.7", tested: [] } })
       }
     } finally {
       await runHost.close()

@@ -14,6 +14,11 @@ export const RAW_WRITE_ROUTES: Readonly<Record<string, McpActionRouteInput>> = O
 )
 
 const DELETE_CALL: McpCallClassification = { class: "delete", forced: true }
+const FORCED_WRITE_CALL: McpCallClassification = { class: "write", forced: true }
+const FORCED_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  "notion-create-file-upload",
+  "notion-create-attachment",
+])
 const DESTRUCTIVE_SCHEMA_SQL = /\b(?:DROP|ALTER)\b/i
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -30,10 +35,12 @@ function dropsProperty(properties: unknown): boolean {
 }
 
 /**
- * Input-based classification for Notion write tools that can also delete data:
- * trashing a data source, dropping or altering a column, removing a property, or removing files from a folder.
+ * Per-call classification for Notion write tools that upload or attach external content or can also delete data:
+ * `notion-create-file-upload` and `notion-create-attachment` ask every time, and trashing a data source, dropping or
+ * altering a column, removing a property, or removing files from a folder ask as `delete`.
  */
 export function classifyNotionMcpCall(toolName: string, input: unknown): McpCallClassification | undefined {
+  if (FORCED_WRITE_TOOLS.has(toolName)) return FORCED_WRITE_CALL
   if (!isPlain(input)) return undefined
   if (toolName === "notion-update-data-source") {
     if ((input["in_trash"] !== undefined && input["in_trash"] !== false) || hasDestructiveSql(input["statements"]) || dropsProperty(input["properties"])) {

@@ -116,7 +116,8 @@ flight rather than storing its late answer.
 Every other write is one of Notion's pass-through MCP tools, which the vendor's server registers and OpenCode runs. The
 plugin has no preview for those and never sees their progress. For an action-backed vendor tool, the vendor's own tool
 asks every time; the action shows more before you decide. Its `access` rules classify every pass-through tool (read,
-write, send, share, delete, export or admin), and `notion-update-data-source` (`in_trash: true`, `DROP COLUMN`,
+write, send, share, delete, export or admin), `notion-create-file-upload` and `notion-create-attachment` ask every time
+even when a saved rule allows the plugin, and `notion-update-data-source` (`in_trash: true`, `DROP COLUMN`,
 `ALTER COLUMN` or a `null` property) and `notion-update-folder` (`command: "remove_files"`) are classified as `delete`
 and ask every time. `ask-changes` prompts for mutating tools, and `read-only` refuses them.
 
