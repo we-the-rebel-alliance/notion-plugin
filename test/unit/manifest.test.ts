@@ -28,8 +28,8 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
 }
 
 describe("the capabilities manifest", () => {
-  test("ships at 0.0.0-beta.1, stays private and runs every write through Notion's own server", () => {
-    expect(pkg.version).toBe("0.0.0-beta.1")
+  test("ships at 0.0.0-beta.2, stays private and runs every write through Notion's own server", () => {
+    expect(pkg.version).toBe("0.0.0-beta.2")
     expect(pkg.private).toBe(true)
     expect(pkg.publishConfig).toBeUndefined()
 

@@ -2,7 +2,7 @@
 
 ## `NEEDS_SIGN_IN`
 
-The alias's Notion sign-in needs attention. Run `/connect`, choose **Notion** (or **Notion (work)** for an alias), or
+The alias's Notion sign-in needs attention. Open `/mcps`, choose `notion` (or `notion-work` for an alias) and sign in, or run
 `opencode mcp auth notion-work` from the project folder, then retry. `/notion` shows which alias needs it.
 
 ## `UNAVAILABLE` with a plan message

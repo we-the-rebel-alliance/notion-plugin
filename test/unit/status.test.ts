@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
@@ -48,7 +48,7 @@ const statusFor = (servers: { name: string; status: { status: string; error?: st
   cache.set("work", { owner: { id: "notion:u-ana", label: "Ana Silva" }, workspace: { id: "ws-work", label: "Northwind Studio" } })
   const status = createStatus({
     manifest,
-    version: "0.0.0-beta.1",
+    version: "0.0.0-beta.2",
     hostVersion: HOST_VERSION,
     aliases: ["work", "personal"],
     problems: [],
@@ -66,7 +66,7 @@ describe("status", () => {
     ])
     const answer = await status.read({ ok: true, agents: ["plan"] })
     expect(answer.name).toBe("notion")
-    expect(answer.version).toBe("0.0.0-beta.1")
+    expect(answer.version).toBe("0.0.0-beta.2")
     expect(answer.host).toEqual({ version: HOST_VERSION, range: "2.6.7", tested: [], note: "OpenCode 2.6.7 is the supported target for notion, and has not been recorded as tested yet." })
     expect(answer.state).toBe("needs_sign_in")
     expect(answer.accounts.map((account) => [account.alias, account.state, account.server])).toEqual([
@@ -86,7 +86,7 @@ describe("status", () => {
     const cache = identities()
     const status = createStatus({
       manifest,
-      version: "0.0.0-beta.1",
+      version: "0.0.0-beta.2",
       hostVersion: HOST_VERSION,
       aliases: ["work", "personal"],
       problems: [],
@@ -115,7 +115,7 @@ describe("status", () => {
   test("continues the call's trace on the account event it writes", async () => {
     const status = createStatus({
       manifest,
-      version: "0.0.0-beta.1",
+      version: "0.0.0-beta.2",
       hostVersion: HOST_VERSION,
       aliases: ["work"],
       problems: [],
@@ -150,7 +150,7 @@ describe("status", () => {
     const cache = identities()
     const status = createStatus({
       manifest,
-      version: "0.0.0-beta.1",
+      version: "0.0.0-beta.2",
       hostVersion: HOST_VERSION,
       aliases: ["work"],
       problems: ["Your mcp.servers.notion points at another server."],
@@ -177,7 +177,7 @@ describe("status", () => {
   test("formats the command view without content", () => {
     const text = formatStatus({
       name: "notion",
-      version: "0.0.0-beta.1",
+      version: "0.0.0-beta.2",
       host: { version: HOST_VERSION, range: ">=2.5.1 <2.7.0", tested: ["2.6.4", "2.5.1"] },
       state: "ready",
       accounts: [{ alias: "work", state: "ready", owner: { id: "notion:u-ana", label: "Ana Silva" } }],
@@ -186,5 +186,42 @@ describe("status", () => {
     })
     expect(text).toContain("Accounts: work: ready (Ana Silva)")
     expect(text).toContain("Next step: Nothing to do.")
+  })
+
+  test("a server that reconnects writes no further account event", async () => {
+    const servers = [{ name: "notion-work", status: { status: "connected" } }, { name: "notion-personal", status: { status: "needs_auth" } }]
+    const status = statusFor(servers)
+    await status.read({ ok: true, agents: [] })
+    const before = writtenEvents().length
+    for (const next of ["pending", "connected"]) {
+      servers[0]!.status = { status: next }
+      await status.read({ ok: true, agents: [] })
+    }
+    expect(writtenEvents().slice(before)).toEqual([])
+  })
+
+  test("a connecting server is error with retry guidance, writes no account event, and src never points to /connect", async () => {
+    const status = statusFor([
+      { name: "notion-work", status: { status: "pending" } },
+      { name: "notion-personal", status: { status: "connected" } },
+    ])
+    const before = writtenEvents().length
+    const answer = await status.read({ ok: true, agents: [] })
+    expect(answer.state).toBe("error")
+    expect(answer.nextStep).toBe("Ask again in a few seconds.")
+    expect(answer.accounts.find((account) => account.alias === "work")).toMatchObject({
+      state: "error",
+      reason: "the server is still connecting",
+    })
+    expect(writtenEvents().slice(before).filter((event) => event.data["account"] === "work")).toEqual([])
+
+    const srcRoot = join(import.meta.dirname, "..", "..", "src")
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = join(dir, entry.name)
+        return entry.isDirectory() ? walk(full) : entry.name.endsWith(".ts") ? [full] : []
+      })
+    const offenders = walk(srcRoot).filter((file) => readFileSync(file, "utf8").includes("/connect"))
+    expect(offenders).toEqual([])
   })
 })

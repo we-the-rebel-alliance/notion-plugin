@@ -207,7 +207,8 @@ function upstreamFailed(tool: string, reason: string, mode: "read" | "write" = "
 /** The server's state when a Notion tool is not listed, as the contract's code and a next step. */
 function connectionFailure(status: string | undefined, tool: string, alias: string): ProviderError {
   if (status === "needs_auth" || status === "needs_client_registration") {
-    return failure("NEEDS_SIGN_IN", `The ${alias} account is not signed in to Notion`, `Run /connect and choose Notion${alias === "default" ? "" : ` (${alias})`}, then call the method again.`)
+    const server = accountName("notion", alias)
+    return failure("NEEDS_SIGN_IN", `The ${alias} account is not signed in to Notion`, `Open /mcps, choose ${server} and sign in, or run: opencode mcp auth ${server}`)
   }
   if (status === "connected") return failure("UNAVAILABLE", `The Notion server for ${alias} does not list ${tool}`, "Run /notion status; a workspace connection lists only the tools its admin chose.")
   const state = status === undefined ? "is not registered" : status === "pending" ? "is still connecting" : status === "disabled" ? "is disabled" : "could not connect"

@@ -5,7 +5,7 @@ description: "Use a signed-in Notion account to read or change pages, databases,
 # Notion
 
 Use this plugin when the person asks about their Notion workspace: a page, a database, a comment, a file, a calendar
-entry, or what changed recently. If Notion's tools are absent, run `/connect` and choose **Notion**; an admin may need
+entry, or what changed recently. If Notion's tools are absent, open `/mcps`, choose `notion` (or `notion-<alias>`) and sign in; an admin may need
 to approve OpenCode first.
 
 ## Picking an account
@@ -55,7 +55,7 @@ documents, the calendar is a calendar, and each advertises the bus signal its su
 
 ## Errors
 
-- `NEEDS_SIGN_IN`: sign that alias in again, then retry. `/connect` or `opencode mcp auth notion-work` opens the link.
+- `NEEDS_SIGN_IN`: open `/mcps`, choose `notion` (or `notion-<alias>`) and sign in, or run `opencode mcp auth notion-work`, then retry.
 - `CURSOR_INVALID`: the cursor belongs to another account or alias identity instance, an older alias replacement, or is
   malformed; read again without it.
 - `PERMISSION_DENIED`: the account or its rules do not allow the call; ask the person, do not widen the rules.

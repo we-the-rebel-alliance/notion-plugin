@@ -11,17 +11,17 @@
 
 ## Install
 
-`v0.0.0-beta.1` is a beta release for OpenCode 2.6.7. Install it with:
+`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7. Install it with:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.2
 ```
 
 Start a new OpenCode session after the install. In `opencode.json`, the same entry is:
 
 ```json
 {
-  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.1"]
+  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.2"]
 }
 ```
 
@@ -31,7 +31,7 @@ Set options with the object form:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.1",
+      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.2",
       "options": { "access": "ask-changes", "accounts": { "work": {}, "personal": {} } }
     }
   ]
@@ -40,12 +40,12 @@ Set options with the object form:
 
 ## Sign in
 
-With no `accounts` option there is one account, `default`, and its MCP server is `notion`. Run `/connect`, choose
-**Notion**, and open the link it shows. In a terminal, `opencode mcp auth notion` opens it directly; run it from the
+With no `accounts` option there is one account, `default`, and its MCP server is `notion`. Open `/mcps`, choose
+`notion` and sign in, or open the link it shows. In a terminal, `opencode mcp auth notion` opens it directly; run it from the
 project folder where the plugin is installed.
 
 With several aliases, each alias has its own server and its own sign-in: `notion-work` for `work`, `notion-personal`
-for `personal`. Sign each one in once with `/connect` or `opencode mcp auth notion-work`. The host owns the sign-in flow
+for `personal`. Sign each one in once via `/mcps` (choosing `notion-work` or `notion-personal`) or `opencode mcp auth notion-work`. The host owns the sign-in flow
 and connection state; the plugin supplies reviewed copy and artwork through `presentation.v1.json`.
 
 The plugin registers Notion's server with the one OAuth scope `default`, whose description is in
@@ -58,7 +58,7 @@ refused rather than sent to another server.
 
 ## First check
 
-Run `/connect`, choose **Notion**, then ask the agent to call the plugin's `status` tool. It reports the installed
+Open `/mcps`, choose `notion` (or `notion-<alias>`) and sign in, then ask the agent to call the plugin's `status` tool. It reports the installed
 version, host `2.6.7` with empty `tested`, the servers, one entry per alias and one next step. `probe` confirms one alias
 and reports the signed-in owner and workspace, and takes no page content.
 

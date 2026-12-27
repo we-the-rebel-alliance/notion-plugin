@@ -57,6 +57,8 @@ async function signalsOf(deps: StatusDeps): Promise<Readonly<Record<string, Acco
       signals[alias] = { state: "ready", server: name, ...(owner === undefined ? {} : { owner }) }
     } else if (status === "needs_auth") {
       signals[alias] = { state: "needs_sign_in", server: name, ...(owner === undefined ? {} : { owner }) }
+    } else if (status === "pending") {
+      signals[alias] = { state: "error", reason: "the server is still connecting", server: name, ...(owner === undefined ? {} : { owner }) }
     } else {
       const detail = typeof server.status === "object" && server.status !== null && "error" in server.status && typeof (server.status as { error?: unknown }).error === "string" ? (server.status as { error: string }).error : undefined
       const reason = detail === undefined ? `${name} is ${status}` : `${name}: ${detail}`
@@ -95,8 +97,10 @@ export function createStatus(deps: StatusDeps): StatusReader {
       accounts = accountStatuses(profiles, {})
     }
     // The one recorder writes a change for each account, and nothing for a state that repeats.
-    telemetry.record(accounts, trace)
-    return statusAnswer({
+    // A server that is connecting says nothing about the account, so the recorder keeps the state it last saw.
+    const isConnecting = (account: AccountStatus): boolean => account.state === "error" && account.reason === "the server is still connecting"
+    telemetry.record(accounts.filter((account) => !isConnecting(account)), trace)
+    const answer = statusAnswer({
       manifest: deps.manifest,
       version: deps.version,
       hostVersion: deps.hostVersion,
@@ -104,6 +108,10 @@ export function createStatus(deps: StatusDeps): StatusReader {
       problems,
       unguardedAgents,
     })
+    if (accounts.some(isConnecting) && problems.length === 0 && unguardedAgents.ok) {
+      return { ...answer, state: "error", nextStep: "Ask again in a few seconds." }
+    }
+    return answer
   }
   return {
     handler: {

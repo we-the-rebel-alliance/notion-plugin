@@ -67,4 +67,21 @@ describe("the account watcher", () => {
     expect(states).toEqual(["ready", "needs_sign_in", "error"])
     expect(forgotten).toEqual(["work", "work"])
   })
+
+  test("emits no account event while a server is pending, and forgets the identity that may change", async () => {
+    const emitted: unknown[] = []
+    const forgotten: string[] = []
+    const stop = watchAccountStatus(
+      context([{ name: "notion-work", status: { status: "pending" } }], [{ type: "mcp.status.changed", data: { server: "notion-work" } }]),
+      ["work"],
+      async (_event, data) => {
+        emitted.push(data)
+      },
+      (alias) => forgotten.push(alias),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    await stop()
+    expect(emitted).toEqual([])
+    expect(forgotten).toEqual(["work"])
+  })
 })

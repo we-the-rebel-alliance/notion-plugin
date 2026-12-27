@@ -34,8 +34,10 @@ export function watchAccountStatus(ctx: WatchContext, aliases: readonly string[]
     if (alias === undefined) return
     const entry = (await ctx.mcp.list()).data.find((candidate) => candidate.name === server)
     const state = stateOf(entry?.status.status)
-    // An alias that needs a sign-in again, or whose server failed, may come back as another person or workspace.
+    // An alias that needs a sign-in again, or whose server failed or reconnects, may come back as another person or
+    // workspace.
     if (state !== "ready") forget(alias)
+    if (entry?.status.status === "pending") return
     await emit("account", { account: alias, state })
   }
 
