@@ -1,110 +1,150 @@
 /**
- * The OAuth redirect an install may supply: `accounts.<alias>.oauth` first, then top-level `oauth`, then the
- * `NOTION_OAUTH_REDIRECT_URI` and `NOTION_OAUTH_CALLBACK_PORT` environment pair.
+ * OAuth client options for Notion's remote MCP server (dynamic client registration).
  *
- * Notion's authorization server publishes a client ID metadata document and a registration endpoint, so a sign-in with
- * no redirect of its own keeps the host's own callback and discovery. Each value a person sets is forwarded to
- * `Mcp.RemoteConfig.oauth` as `redirect_uri` and `callback_port`, and nothing is forwarded unless it was set.
+ * Notion registers OAuth clients dynamically (DCR), and OpenCode 2.6.7 treats any configured `client_id` as a static
+ * client, so `options.oauth.clientId` is intentionally ignored and never forwarded to `openCodeOAuthConfig` or the
+ * MCP server configuration. Client secrets (`clientSecret` / `client_secret`) are always refused.
+ *
+ * For backwards compatibility with existing installs on ordinary OpenCode, legacy `callbackPort` (top-level or under
+ * `accounts.<alias>.oauth`), loopback `http:` redirect URIs, and the `NOTION_OAUTH_REDIRECT_URI` /
+ * `NOTION_OAUTH_CALLBACK_PORT` environment variables remain accepted for Notion's own MCP config mapping. Only
+ * `{ redirectUri }` (never `callbackPort`, never `clientId`) is passed to `plugin-contract`'s `oauthClientOptions` and
+ * `openCodeOAuthConfig`.
  */
+import { oauthClientOptions, openCodeOAuthConfig } from "@we-the-rebel-alliance/plugin-contract/accounts"
 
-/** Hosts that may be reached over plain http, because they are this machine. */
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
-
-/** The environment variables a host sets instead of writing `oauth.redirectUri` and `oauth.callbackPort` in a file. */
+/** Environment variables supported for backwards compatibility with existing deployments. */
 export const OAUTH_REDIRECT_ENV = "NOTION_OAUTH_REDIRECT_URI"
 export const OAUTH_PORT_ENV = "NOTION_OAUTH_CALLBACK_PORT"
 
-/** The keys `oauth` may carry. */
-const OAUTH_KEYS: readonly string[] = ["redirectUri", "callbackPort"]
+/** Hosts that may be reached over plain http for legacy loopback redirects. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
+const ALLOWED_KEYS: ReadonlySet<string> = new Set(["clientId", "redirectUri", "callbackPort"])
+const FORBIDDEN_SECRET_KEYS: ReadonlySet<string> = new Set(["clientSecret", "client_secret"])
 
-/** One sign-in's redirect settings, as the host takes them. */
-export interface OAuthRedirect {
-  readonly redirectUri: string
-  readonly callbackPort: number
+/** OpenCode MCP `oauth` redirect fields produced for Notion (never carries `client_id` or `client_secret`). */
+export interface NotionOAuthConfig {
+  readonly redirect_uri?: string
+  readonly callback_port?: number
+}
+
+interface ParsedOAuthBlock {
+  readonly redirectUri?: string
+  readonly callbackPort?: number
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
-
 const isPort = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 65_535
-
 const absent = (value: unknown): boolean => value === undefined || value === null || value === ""
 
-/** A refusal in the contract's form; setup throws it, so a bad option registers no server. */
 function invalid(where: string, message: string, next: string): Error {
   return new Error(`OPTIONS_INVALID: ${where} ${message}. Next step: ${next}`)
 }
 
-/** Why a redirect URI is unusable, or undefined when it is fine. Never echoes the value. */
-export function redirectProblem(value: string): string | undefined {
-  let url: URL
+function isLegacyLoopbackHttp(value: string): boolean {
   try {
-    url = new URL(value)
+    const parsed = new URL(value)
+    return (
+      parsed.protocol === "http:" &&
+      LOOPBACK_HOSTS.has(parsed.hostname) &&
+      parsed.username === "" &&
+      parsed.password === "" &&
+      !value.includes("?") &&
+      !value.includes("#")
+    )
   } catch {
-    return "must be an absolute URL"
+    return false
   }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return "must use https: or http:"
-  if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname)) return "must use https: unless it points at localhost, 127.0.0.1 or [::1]"
-  if (url.username !== "" || url.password !== "") return "must not carry a user name or password"
-  // A bare trailing `?` or `#` carries no query and no fragment to `URL`, but it is still a query or fragment marker
-  // the authorization server would match against a registered redirect, so it is refused rather than trimmed away.
-  if (value.includes("?") || value.includes("#")) return "must not carry a query or a fragment"
-  return undefined
 }
 
-/**
- * One `oauth` block as a checked pair, or undefined when it sets neither value. Both values travel together: a
- * `redirectUri` without the local port, or a port without the address a proxy forwards, is half a redirect.
- */
-function redirectOf(block: unknown, where: string): OAuthRedirect | undefined {
-  if (block === undefined) return undefined
+/** Validate a `redirectUri` using `plugin-contract` (for HTTPS URIs) or the legacy loopback rule. */
+function validateRedirectUri(raw: string, where: string): string {
+  const uri = raw.trim()
+  if (uri === "") {
+    throw invalid(`${where}.redirectUri`, "is empty, so it names no address", `Set ${where}.redirectUri to a valid URL or remove it.`)
+  }
+  if (isLegacyLoopbackHttp(uri)) return uri
+  // Hand ONLY { redirectUri } to plugin-contract (never callbackPort, never clientId).
+  const checked = oauthClientOptions({ oauth: { redirectUri: uri } })
+  if (!checked.ok || checked.value === undefined) {
+    const detail = checked.ok ? "must be a valid HTTPS URL" : checked.problems.join("; ")
+    throw invalid(where, detail, `Fix ${where}.redirectUri in the plugin configuration.`)
+  }
+  return openCodeOAuthConfig({ redirectUri: checked.value.redirectUri }).redirect_uri
+}
+
+function parseBlock(block: unknown, where: string): ParsedOAuthBlock {
+  if (block === undefined) return {}
   if (!isRecord(block)) {
-    throw invalid(where, "must be an object with redirectUri and callbackPort", `Set ${where} to { "redirectUri": "https://host/callback", "callbackPort": 8765 }, or remove it.`)
+    throw invalid(where, "must be an object", `Set ${where} to an object with redirectUri and/or callbackPort, or remove it.`)
   }
-  const unknown = Object.keys(block).find((key) => !OAUTH_KEYS.includes(key))
-  if (unknown !== undefined) {
-    throw invalid(`${where}.${unknown}`, "is not an oauth redirect option", `Remove it: ${where} accepts redirectUri and callbackPort.`)
+  for (const key of Object.keys(block)) {
+    if (FORBIDDEN_SECRET_KEYS.has(key)) {
+      // Delegate secret refusal wording to plugin-contract so it matches the contract exactly.
+      const checked = oauthClientOptions({ oauth: { redirectUri: "https://example.invalid/callback", [key]: block[key] } })
+      const problems = checked.ok ? [`${where}.${key}: client secrets are not supported`] : checked.problems
+      throw new Error(`OPTIONS_INVALID: ${problems.join("; ")}. Next step: remove ${key} from ${where}.`)
+    }
+    if (!ALLOWED_KEYS.has(key)) {
+      throw invalid(`${where}.${key}`, "is not a supported oauth option", `Remove ${key} from ${where}.`)
+    }
   }
+
+  let redirectUri: string | undefined
   const rawUri = block["redirectUri"]
+  if (rawUri !== undefined && rawUri !== null) {
+    if (typeof rawUri !== "string") {
+      throw invalid(`${where}.redirectUri`, "must be an absolute URL string", `Set ${where}.redirectUri to an HTTPS URL or remove it.`)
+    }
+    if (rawUri !== "") {
+      redirectUri = validateRedirectUri(rawUri, where)
+    }
+  }
+
+  // `clientId` is deliberately ignored because Notion uses dynamic client registration (DCR).
+  const rawClientId = block["clientId"]
+  if (rawClientId !== undefined && typeof rawClientId !== "string") {
+    throw invalid(`${where}.clientId`, "must be a string if provided", `Remove ${where}.clientId or set it to a URL string.`)
+  }
+
+  let callbackPort: number | undefined
   const rawPort = block["callbackPort"]
-  if (absent(rawUri) && absent(rawPort)) return undefined
-  const next = `Set both redirectUri and callbackPort in ${where}, or neither.`
-  // Each refusal names the value that is wrong, so a wrong type or a blank value is never reported as a missing pair.
-  if (rawUri !== undefined && typeof rawUri !== "string") {
-    throw invalid(`${where}.redirectUri`, "must be an absolute URL string", next)
+  if (!absent(rawPort)) {
+    if (!isPort(rawPort)) {
+      throw invalid(`${where}.callbackPort`, "must be a whole number from 1 to 65535", `Set ${where}.callbackPort to a port from 1 to 65535, or remove it.`)
+    }
+    callbackPort = rawPort
   }
-  if (typeof rawUri === "string" && rawUri.trim() === "") {
-    throw invalid(`${where}.redirectUri`, "is empty, so it names no address", next)
+
+  return {
+    ...(redirectUri === undefined ? {} : { redirectUri }),
+    ...(callbackPort === undefined ? {} : { callbackPort }),
   }
-  if (typeof rawUri !== "string") {
-    throw invalid(where, "sets callbackPort without redirectUri", next)
-  }
-  const uri = rawUri.trim()
-  const problem = redirectProblem(uri)
-  if (problem !== undefined) throw invalid(`${where}.redirectUri`, problem, next)
-  if (!isPort(rawPort)) {
-    throw invalid(`${where}.callbackPort`, "must be a whole number from 1 to 65535, set beside redirectUri", next)
-  }
-  return { redirectUri: uri, callbackPort: rawPort }
 }
 
-/** The pair the environment names, or undefined when neither variable is set. */
-function redirectFromEnv(env: Readonly<Record<string, string | undefined>>): OAuthRedirect | undefined {
-  const uri = env[OAUTH_REDIRECT_ENV]?.trim() ?? ""
-  const portText = env[OAUTH_PORT_ENV]?.trim() ?? ""
-  if (uri === "" && portText === "") return undefined
-  const next = `Set both ${OAUTH_REDIRECT_ENV} and ${OAUTH_PORT_ENV}, or unset both.`
-  if (uri === "") throw invalid("options", `reads ${OAUTH_PORT_ENV} without ${OAUTH_REDIRECT_ENV}`, next)
-  if (portText === "") throw invalid("options", `reads ${OAUTH_REDIRECT_ENV} without ${OAUTH_PORT_ENV}`, next)
-  const problem = redirectProblem(uri)
-  if (problem !== undefined) throw invalid(`the ${OAUTH_REDIRECT_ENV} value`, problem, next)
-  const port = /^\d{1,5}$/u.test(portText) ? Number(portText) : undefined
-  if (port === undefined || !isPort(port)) throw invalid(`the ${OAUTH_PORT_ENV} value`, "must be a whole number from 1 to 65535", next)
-  return { redirectUri: uri, callbackPort: port }
+function parseEnv(env: Readonly<Record<string, string | undefined>>): ParsedOAuthBlock {
+  const rawUri = env[OAUTH_REDIRECT_ENV]?.trim() ?? ""
+  const rawPort = env[OAUTH_PORT_ENV]?.trim() ?? ""
+  let redirectUri: string | undefined
+  if (rawUri !== "") {
+    redirectUri = validateRedirectUri(rawUri, OAUTH_REDIRECT_ENV)
+  }
+  let callbackPort: number | undefined
+  if (rawPort !== "") {
+    const port = /^\d{1,5}$/u.test(rawPort) ? Number(rawPort) : undefined
+    if (port === undefined || !isPort(port)) {
+      throw invalid(OAUTH_PORT_ENV, "must be a whole number from 1 to 65535", `Set ${OAUTH_PORT_ENV} to a port from 1 to 65535, or unset it.`)
+    }
+    callbackPort = port
+  }
+  return {
+    ...(redirectUri === undefined ? {} : { redirectUri }),
+    ...(callbackPort === undefined ? {} : { callbackPort }),
+  }
 }
 
-/** One alias's profile, when the options declare `accounts` and it holds an object for that alias. */
-function profileOf(options: Readonly<Record<string, unknown>>, alias: string | undefined): Readonly<Record<string, unknown>> | undefined {
-  if (alias === undefined) return undefined
+function profileOf(options: Readonly<Record<string, unknown>> | undefined, alias: string | undefined): Readonly<Record<string, unknown>> | undefined {
+  if (options === undefined || alias === undefined) return undefined
   const accounts = options["accounts"]
   if (!isRecord(accounts)) return undefined
   const profile = accounts[alias]
@@ -112,19 +152,29 @@ function profileOf(options: Readonly<Record<string, unknown>>, alias: string | u
 }
 
 /**
- * The redirect one alias's sign-in carries, in precedence order: the alias's `accounts.<alias>.oauth`, the top-level
- * `oauth`, then the environment pair. Undefined when none is set, which is what keeps the host's own discovery and a
- * client ID metadata document available.
+ * Resolve OpenCode's MCP `oauth` configuration for one alias (or top-level options).
+ *
+ * Precedence per field: `accounts.<alias>.oauth` -> top-level `options.oauth` -> legacy env vars.
+ * `clientId` is always ignored (DCR-only); `clientSecret` / `client_secret` are always refused.
+ * Legacy `callbackPort` is preserved locally without being passed to `plugin-contract`'s `oauthClientOptions` or
+ * `openCodeOAuthConfig`.
  */
-export function oauthRedirectFrom(
-  options: Readonly<Record<string, unknown>>,
+export function oauthConfigFrom(
+  options: Readonly<Record<string, unknown>> | undefined,
   alias?: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
-): OAuthRedirect | undefined {
+): NotionOAuthConfig | undefined {
   const profile = profileOf(options, alias)
-  const fromAlias = profile === undefined ? undefined : redirectOf(profile["oauth"], `accounts.${alias}.oauth`)
-  if (fromAlias !== undefined) return fromAlias
-  const fromTop = redirectOf(options["oauth"], "oauth")
-  if (fromTop !== undefined) return fromTop
-  return redirectFromEnv(env)
+  const fromAlias = profile === undefined ? {} : parseBlock(profile["oauth"], `accounts.${alias}.oauth`)
+  const fromTop = options === undefined ? {} : parseBlock(options["oauth"], "oauth")
+  const fromEnv = parseEnv(env)
+
+  const redirectUri = fromAlias.redirectUri ?? fromTop.redirectUri ?? fromEnv.redirectUri
+  const callbackPort = fromAlias.callbackPort ?? fromTop.callbackPort ?? fromEnv.callbackPort
+  if (redirectUri === undefined && callbackPort === undefined) return undefined
+
+  return {
+    ...(redirectUri === undefined ? {} : { redirect_uri: redirectUri }),
+    ...(callbackPort === undefined ? {} : { callback_port: callbackPort }),
+  }
 }

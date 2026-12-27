@@ -119,7 +119,13 @@ async function recorded() {
   const actions: unknown[] = [
     { id: "notion.revoke", preview: { answer: { output: revokePreview.output, changes: revokePreview.changes, cost: revokePreview.cost, trust: revokePreview.trust } }, commit: { answer: revokeCommit } },
   ]
-  const rpcInputs: Record<string, unknown> = { plan_revoke: {}, calendar_agenda: { source: "calendar", from: "2026-11-20T00:00:00.000Z", to: "2026-11-30T00:00:00.000Z", time_zone: "Europe/London" }, databases_read: { source: "databases" } }
+  const rpcInputs: Record<string, unknown> = {
+    accounts_add: { alias: "a0123456789ab" },
+    accounts_remove: { alias: "a0123456789ab" },
+    plan_revoke: {},
+    calendar_agenda: { source: "calendar", from: "2026-11-20T00:00:00.000Z", to: "2026-11-30T00:00:00.000Z", time_zone: "Europe/London" },
+    databases_read: { source: "databases" },
+  }
   for (const action of ACTIONS) {
     const input = ACTION_INPUT[action.id]
     if (input === undefined) throw new Error(`the fixture records no input for ${action.id}`)
@@ -139,6 +145,23 @@ async function recorded() {
   } catch (error) {
     crossed = refusalOf(error)?.code
   }
+
+  const workOwner = (workPage as { owner: { id: string } }).owner.id
+  const personalOwner = (personalPage as { owner: { id: string } }).owner.id
+  const workIds = new Set((workPage as { events: { external_id: string }[] }).events.map((event) => event.external_id))
+  const personalIds = (personalPage as { events: { external_id: string }[] }).events.map((event) => event.external_id)
+  const isolated = workOwner !== personalOwner && personalIds.every((id) => !workIds.has(id))
+  if (!isolated) throw new Error("the two synthetic accounts must remain isolated")
+
+  const nextOwner = "notion:u-third"
+  cache.set("work", { owner: { id: nextOwner, label: "Third User" }, workspace: { id: "ws-third", label: "Third Workspace" } })
+  let swapped: string | undefined
+  try {
+    await handlers.events_list.run({ source: "pages", cursor }, methodCall("work"))
+  } catch (error) {
+    swapped = refusalOf(error)?.code
+  }
+  cache.set("work", { owner: { id: workOwner, label: "Ana Silva" }, workspace: { id: "ws-work", label: "Northwind Studio" } })
 
   const plan = accountsOf(manifest, { accounts: { work: {}, personal: {} } })
   if (!plan.ok) throw new Error("the two synthetic aliases must validate")
@@ -182,6 +205,8 @@ async function recorded() {
       required: { method: "events_list", code: "ACCOUNT_REQUIRED" },
       unknown: { method: "events_list", account: "nobodyhere", code: "ACCOUNT_UNKNOWN" },
       cursors: [{ method: "events_list", account: "work", other: "personal", code: "CURSOR_INVALID" }],
+      ownerSwap: { method: "events_list", account: "work", previousOwner: workOwner, nextOwner, code: "CURSOR_INVALID" },
+      isolation: { method: "events_list", first: "work", second: "personal", isolated: true },
     },
     sources: {
       "notion.pages": {
@@ -219,6 +244,8 @@ async function recorded() {
     fixture,
     checked: {
       crossAccountCursor: crossed,
+      ownerSwapCursor: swapped,
+      isolated,
       personalProbe: probePersonal,
       required: required.code,
       unknown: unknown.code,
@@ -272,6 +299,8 @@ describe("the conformance fixture", () => {
     expect(checked.required).toBe("ACCOUNT_REQUIRED")
     expect(checked.unknown).toBe("ACCOUNT_UNKNOWN")
     expect(checked.crossAccountCursor).toBe("CURSOR_INVALID")
+    expect(checked.ownerSwapCursor).toBe("CURSOR_INVALID")
+    expect(checked.isolated).toBe(true)
     expect(checked.emitted).toEqual(["account"])
     expect((checked.personalProbe as { account: string }).account).toBe("personal")
 

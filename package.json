@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/notion-plugin",
-  "version": "0.0.0-beta.5",
+  "version": "0.0.0-beta.6",
   "private": true,
   "description": "Notion's pages, databases, comments, files and calendar for an OpenCode agent, one MCP account per alias",
   "keywords": [
@@ -85,26 +85,33 @@
         },
         "accounts": {
           "type": "object",
-          "description": "One profile per account alias; the vendor's MCP server holds each alias's sign-in. An alias may set oauth to name the redirect a proxy forwards.",
+          "description": "One profile per account alias; the vendor's MCP server holds each alias's sign-in. An alias may set oauth for backwards-compatible redirect settings.",
           "additionalProperties": {
             "type": "object",
-            "description": "One alias. Its only field is oauth; the sign-in chooses the workspace.",
+            "description": "One alias. Its only optional field is oauth; the sign-in chooses the workspace.",
             "properties": {
               "oauth": {
                 "type": "object",
-                "description": "The OAuth redirect this alias signs in with when a proxy forwards the callback to this machine. Leave it out and OpenCode uses its own loopback callback or Notion's client ID metadata document.",
+                "description": "Optional OAuth redirect settings for this alias. Notion uses dynamic client registration, so clientId is ignored and client_secret is refused.",
                 "additionalProperties": false,
                 "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "format": "uri",
+                    "description": "Accepted for schema compatibility and ignored because Notion uses dynamic client registration."
+                  },
                   "redirectUri": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "The address the browser is redirected to: an https URL, or an http URL on localhost, 127.0.0.1 or [::1]."
+                    "format": "uri",
+                    "description": "The address the browser is redirected to: an https URL without an explicit port, or a legacy loopback http URL."
                   },
                   "callbackPort": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 65535,
-                    "description": "The local port that address forwards to, from 1 to 65535. Set beside redirectUri."
+                    "description": "Optional local callback port (1 to 65535) preserved for existing OpenCode configurations."
                   }
                 }
               }
@@ -114,19 +121,26 @@
         },
         "oauth": {
           "type": "object",
-          "description": "The OAuth redirect a sign-in uses when a proxy forwards the callback to this machine. Leave it out and OpenCode uses its own loopback callback or Notion's client ID metadata document; NOTION_OAUTH_REDIRECT_URI and NOTION_OAUTH_CALLBACK_PORT fill both when it is absent.",
+          "description": "OAuth redirect options for Notion's dynamic client registration flow (redirectUri, optional legacy callbackPort; clientId is ignored and client_secret is refused). Leave it out to use OpenCode's own loopback callback; NOTION_OAUTH_REDIRECT_URI and NOTION_OAUTH_CALLBACK_PORT fill absent values.",
           "additionalProperties": false,
           "properties": {
+            "clientId": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uri",
+              "description": "Accepted for schema compatibility and ignored because Notion uses dynamic client registration."
+            },
             "redirectUri": {
               "type": "string",
               "minLength": 1,
-              "description": "The address the browser is redirected to: an https URL, or an http URL on localhost, 127.0.0.1 or [::1]."
+              "format": "uri",
+              "description": "HTTPS redirect URI (<app>/connected) with no explicit port, or a legacy loopback http URL."
             },
             "callbackPort": {
               "type": "integer",
               "minimum": 1,
               "maximum": 65535,
-              "description": "The local port that address forwards to, from 1 to 65535. Set beside redirectUri."
+              "description": "Optional local callback port (1 to 65535) preserved for existing OpenCode configurations."
             }
           }
         },
@@ -149,6 +163,58 @@
         "operations": [
           "notion-get-self"
         ]
+      },
+      "accounts_add": {
+        "class": "admin",
+        "accounts": "none",
+        "effect": "ask",
+        "input": {
+          "type": "object",
+          "properties": {
+            "alias": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]{0,31}$",
+              "description": "Optional account alias: one lowercase letter, then up to 31 lowercase letters or digits (never default)."
+            },
+            "profile": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Optional account profile matching the manifest's profile schema."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160,
+              "description": "Optional display label for the account."
+            },
+            "ownerId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "description": "Optional owner identifier associated with the account."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "accounts_remove": {
+        "class": "admin",
+        "accounts": "none",
+        "effect": "ask",
+        "input": {
+          "type": "object",
+          "properties": {
+            "alias": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]{0,31}$",
+              "description": "Alias of the dynamic account to remove."
+            }
+          },
+          "required": [
+            "alias"
+          ],
+          "additionalProperties": false
+        }
       },
       "probe": {
         "class": "read",
@@ -2108,7 +2174,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.3",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.4",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.1.1",

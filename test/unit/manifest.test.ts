@@ -28,8 +28,8 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
 }
 
 describe("the capabilities manifest", () => {
-  test("ships at 0.0.0-beta.5, stays private and runs every write through Notion's own server", () => {
-    expect(pkg.version).toBe("0.0.0-beta.5")
+  test("ships at 0.0.0-beta.6, stays private and runs every write through Notion's own server", () => {
+    expect(pkg.version).toBe("0.0.0-beta.6")
     expect(pkg.private).toBe(true)
     expect(pkg.publishConfig).toBeUndefined()
 
@@ -56,7 +56,7 @@ describe("the capabilities manifest", () => {
 
     // Every commit declares its identity recheck, any calendar revalidation read, and its one vendor write tool.
     const ownWrites = Object.entries(manifest.methods).filter(([name, method]) => !name.startsWith("mcp:") && method.class !== "read")
-    expect(ownWrites.map(([name]) => name).sort()).toEqual(["commit_calendar_cancel", "commit_calendar_create", "commit_calendar_update", "commit_comment", "commit_meeting_note_create", "commit_page_create", "commit_page_delete", "commit_page_update", "revoke"])
+    expect(ownWrites.map(([name]) => name).sort()).toEqual(["accounts_add", "accounts_remove", "commit_calendar_cancel", "commit_calendar_create", "commit_calendar_update", "commit_comment", "commit_meeting_note_create", "commit_page_create", "commit_page_delete", "commit_page_update", "revoke"])
     const expectedCommitOperations: Readonly<Record<string, readonly string[]>> = {
       commit_comment: ["notion-get-self", "notion-create-comment"],
       commit_page_create: ["notion-get-self", "notion-create-pages"],
@@ -68,7 +68,7 @@ describe("the capabilities manifest", () => {
       commit_calendar_cancel: ["notion-get-self", "notion-calendar-list-events", "notion-calendar-cancel-events"],
     }
     for (const [name, method] of ownWrites) {
-      if (name === "revoke") continue
+      if (name === "revoke" || name === "accounts_add" || name === "accounts_remove") continue
       expect(method.operations, name).toEqual(expectedCommitOperations[name])
     }
     expect(manifest.methods["plan_comment"]?.operations).toEqual(["notion-get-self"])
@@ -97,8 +97,8 @@ describe("the capabilities manifest", () => {
     })
   })
 
-  test("classifies the 79 pass-through tools and the 24 own methods", () => {
-    expect(Object.keys(manifest.methods)).toHaveLength(103)
+  test("classifies the 79 pass-through tools and the 26 own methods", () => {
+    expect(Object.keys(manifest.methods)).toHaveLength(105)
     expect(Object.keys(manifest.methods).filter((method) => method.startsWith("mcp:"))).toHaveLength(79)
     expect(classCount("read")).toBe(53)
     expect(classCount("write")).toBe(23)
@@ -106,7 +106,7 @@ describe("the capabilities manifest", () => {
     expect(classCount("share")).toBe(1)
     expect(classCount("delete")).toBe(7)
     expect(classCount("export")).toBe(3)
-    expect(classCount("admin")).toBe(6)
+    expect(classCount("admin")).toBe(8)
     expect(manifest.methods["mcp:notion-move-pages"]).toMatchObject({ class: "share", accounts: "none" })
     expect(manifest.methods["mcp:notion-restore-version"]).toMatchObject({ class: "delete" })
     expect(manifest.methods["mcp:notion-calendar-cancel-events"]).toMatchObject({ class: "delete" })
@@ -123,6 +123,8 @@ describe("the capabilities manifest", () => {
       "databases_read",
     ])
     expect(Object.entries(manifest.methods).filter(([, method]) => method.effect === "ask").map(([name]) => name).sort()).toEqual([
+      "accounts_add",
+      "accounts_remove",
       "commit_calendar_cancel",
       "commit_calendar_create",
       "commit_calendar_update",

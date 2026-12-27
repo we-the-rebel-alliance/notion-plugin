@@ -100,7 +100,14 @@ const retryAfterOf = (error: unknown): number | undefined => {
 
 const rateLimitedFailure = (retryAfterSec?: number) => {
   const wait = retryAfterSec !== undefined ? `Wait ${retryAfterSec} seconds` : "Wait"
-  const error = new RegisterError(refusal("RATE_LIMITED", "Notion's notion-search is rate-limited", `${wait}, then call events_list again with the same cursor.`))
+  const error = new RegisterError(
+    refusal(
+      "RATE_LIMITED",
+      "Notion's notion-search is rate-limited",
+      `${wait}, then call events_list again with the same cursor.`,
+      retryAfterSec === undefined ? {} : { retryAfterSec },
+    ),
+  )
   if (retryAfterSec !== undefined) (error as { retryAfterSec?: number }).retryAfterSec = retryAfterSec
   return error
 }

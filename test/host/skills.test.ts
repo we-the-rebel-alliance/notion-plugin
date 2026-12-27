@@ -30,8 +30,78 @@ interface Host {
   close(): Promise<void>
 }
 
+function wrapWithConnection(definition: Plugin.Plugin, getStatus: () => string, emitStatus: (push: (status: string) => void) => void): Plugin.Plugin {
+  return {
+    id: definition.id,
+    setup: (context: Plugin.Context) => {
+      const wrapped = new Proxy(context, {
+        get(target, property) {
+          if (property === "mcp") {
+            return new Proxy(target.mcp, {
+              get(mcp, field) {
+                if (field === "list") return async () => ({ data: [{ name: "notion", status: { status: getStatus() } }] })
+                const value = Reflect.get(mcp, field)
+                return typeof value === "function" ? value.bind(mcp) : value
+              },
+            })
+          }
+          if (property === "event") {
+            return {
+              subscribe: ({ signal }: { signal: AbortSignal }) => {
+                const queue: string[] = []
+                let notify: (() => void) | undefined
+                emitStatus((next) => {
+                  queue.push(next)
+                  notify?.()
+                  notify = undefined
+                })
+                return (async function* () {
+                  while (!signal.aborted) {
+                    if (queue.length === 0) {
+                      await new Promise<void>((resolveWait) => {
+                        const onAbort = () => resolveWait()
+                        signal.addEventListener("abort", onAbort, { once: true })
+                        notify = () => {
+                          signal.removeEventListener("abort", onAbort)
+                          resolveWait()
+                        }
+                      })
+                    }
+                    if (signal.aborted) return
+                    while (queue.length > 0) {
+                      queue.shift()
+                      yield { type: "mcp.status.changed", data: { server: "notion" } }
+                    }
+                  }
+                })()
+              },
+            }
+          }
+          if (property === "rpc") return Reflect.get(target, property)
+          const value = Reflect.get(target, property)
+          return typeof value === "function" ? value.bind(target) : value
+        },
+      })
+      return definition.setup(wrapped)
+    },
+  }
+}
+
+async function waitForSkillState(host: Host, project: string, ids: readonly string[], expected: boolean, timeoutMs = 15_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const answer = await host.skill.list({ location: { directory: project } })
+    const matches = ids.every((id) => answer.data.some((candidate) => candidate.id === id) === expected)
+    if (matches) return
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for skills registered=${String(expected)}`)
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 50))
+  }
+}
+
 test(
-  "the real OpenCode host registers every skills/<name>/SKILL.md after load",
+  "the real OpenCode host keeps skills quiet until connected, registers them on ready, and disposes on disconnect",
   async () => {
     const entry = resolve({ directory: root }).server
     assert.ok(entry !== undefined, "the package has no server entry")
@@ -40,17 +110,21 @@ test(
     assert.ok(definition !== undefined, "the server entry exports no Plugin.define value")
 
     const ids = readdirSync(join(root, "skills"), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
+      .filter((dir) => dir.isDirectory())
+      .map((dir) => dir.name)
       .sort()
     assert.ok(ids.length > 0, "the package ships no skill")
 
-    // An empty project: OpenCode discovers `<project>/skills/` itself, so using the repository root here would let
-    // the test pass without `registerSkills`. The skills must come from the plugin's transform alone.
+    let status = "needs_auth"
+    let pushChange: (next: string) => void = () => {}
+    const wrapped = wrapWithConnection(definition, () => status, (push) => {
+      pushChange = push
+    })
+
     const project = mkdtempSync(join(tmpdir(), "plugin-skill-project-"))
     try {
       const host = (await OpenCode.create({
-        plugins: [definition],
+        plugins: [wrapped],
         config: { directory: project },
         app: { name: "opencode", version: HOST_VERSION },
         log: { level: "error", emit: () => undefined },
@@ -62,10 +136,19 @@ test(
         await waitForActivation({
           isActive: async () => {
             const list = await host.plugin.list({ location: { directory: project } }).catch(() => undefined)
-            return list?.data.some((entry) => entry.id === definition.id) ?? false
+            return list?.data.some((item) => item.id === definition.id) ?? false
           },
           timeoutMs: 20_000,
         })
+
+        // Initially disconnected: no Notion skill is registered.
+        await waitForSkillState(host, project, ids, false)
+
+        // Transition to connected: every skill registers with exact YAML frontmatter metadata.
+        status = "connected"
+        pushChange(status)
+        await waitForSkillState(host, project, ids, true)
+
         const answer = await host.skill.list({ location: { directory: project } })
         for (const id of ids) {
           const skill = answer.data.find((candidate) => candidate.id === id)
@@ -85,6 +168,11 @@ test(
           }
           assert.equal(skill.description, expected, `the ${id} skill description is not the YAML text`)
         }
+
+        // Transition back to disconnected: skills are disposed.
+        status = "needs_auth"
+        pushChange(status)
+        await waitForSkillState(host, project, ids, false)
       } finally {
         await host.close()
       }

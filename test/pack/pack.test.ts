@@ -78,18 +78,18 @@ describe("the packed plugin", () => {
     run("npm", ["install", tarball, "--ignore-scripts", "--no-audit", "--no-fund", "--offline"], project)
     const installed = join(project, "node_modules", ...pkg.name.split("/"))
 
-    // The installed package is the manifest source: v2, 0.0.0-beta.5, exact 2.6.7 host with empty tested.
-    const manifest = readInstalledManifest(installed, { version: "0.0.0-beta.5" })
+    // The installed package is the manifest source: v2, 0.0.0-beta.6, exact 2.6.7 host with empty tested.
+    const manifest = readInstalledManifest(installed, { version: "0.0.0-beta.6" })
     expect(manifest.ok, manifest.ok ? "" : manifest.problems.join("; ")).toBe(true)
     if (manifest.ok) {
-      expect(manifest.value.version).toBe("0.0.0-beta.5")
+      expect(manifest.value.version).toBe("0.0.0-beta.6")
       expect(manifest.value.manifest.version).toBe(2)
       expect(manifest.value.manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
       expect(manifest.value.hash).toBe(manifestHash(pkg.capabilities))
       expect(consentHash(pkg.capabilities)).toMatch(/^sha256:[0-9a-f]{64}$/)
     }
     const indexed = indexPresentation(installed)
-    expect(indexed.version).toBe("0.0.0-beta.5")
+    expect(indexed.version).toBe("0.0.0-beta.6")
     expect(indexed.presentation.schemaVersion).toBe(1)
     expect(indexed.artwork.map((art) => art.src)).toEqual(["assets/icon.svg", "assets/icon-128.png", "assets/icon-256.png"])
 
@@ -109,7 +109,9 @@ describe("the packed plugin", () => {
       expect(runHost.definition?.id).toBe("notion")
       expect(runHost.rpc?.events).toEqual(["changed", "account"])
       expect(runHost.tools.map((tool) => tool.name).sort()).toEqual([
+        "accounts_add",
         "accounts_list",
+        "accounts_remove",
         "calendar_agenda",
         "commit_calendar_cancel",
         "commit_calendar_create",
@@ -137,7 +139,7 @@ describe("the packed plugin", () => {
       const status = await runHost.call("status", {}, {})
       expect(status.ok).toBe(true)
       if (status.ok) {
-        expect(status.output).toMatchObject({ name: "notion", version: "0.0.0-beta.5", host: { range: "2.6.7", tested: [] } })
+        expect(status.output).toMatchObject({ name: "notion", version: "0.0.0-beta.6", host: { range: "2.6.7", tested: [] } })
       }
     } finally {
       await runHost.close()
