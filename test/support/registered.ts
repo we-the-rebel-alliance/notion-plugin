@@ -7,6 +7,7 @@ import type { ActHost } from "@we-the-rebel-alliance/plugin-contract/act"
 import type { GrantWiring } from "@we-the-rebel-alliance/plugin-contract/register"
 import { register, type RegisterContext, type Registration } from "@we-the-rebel-alliance/plugin-contract/register"
 import { actionHandlers } from "../../src/actions.ts"
+import { accountsAddHandler, accountsRemoveHandler } from "../../src/handlers/accounts-manage.ts"
 import { accountsListHandler } from "../../src/handlers/accounts-list.ts"
 import { calendarAgendaHandler } from "../../src/handlers/calendar.ts"
 import { databasesReadHandler } from "../../src/handlers/databases.ts"
@@ -81,6 +82,12 @@ export async function createRegistered(options: HarnessOptions = {}): Promise<Re
   const handlers = {
     status: status.handler,
     accounts_list: accountsListHandler({ aliases, mcp: fake.mcp, provider, identities: cache }),
+    accounts_add: accountsAddHandler({
+      add: async () => ({ ok: false, code: "UNSUPPORTED", what: "dynamic accounts are not configured in this harness", next: "Configure accounts in options.accounts." }),
+    }),
+    accounts_remove: accountsRemoveHandler({
+      remove: async () => ({ ok: false, code: "UNSUPPORTED", what: "dynamic accounts are not configured in this harness", next: "Configure accounts in options.accounts." }),
+    }),
     probe: probeHandler(provider, cache),
     events_list: eventsHandler(provider, cache),
     calendar_agenda: calendarAgendaHandler(provider),

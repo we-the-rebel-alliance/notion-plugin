@@ -29,31 +29,34 @@ command, is reported in status and not replaced. The plugin reads only the entry
 `false`; it never reads its headers. A conflicting `notion` entry is never called: reads for that alias are refused by
 the provider before any vendor tool runs.
 
-## A hosted sign-in behind a reverse proxy
+## OAuth client options
 
-OpenCode listens on this machine, so a browser elsewhere cannot reach a loopback callback. A host that serves OpenCode
-behind an HTTPS proxy sets the address the browser is redirected to, and the local port that address forwards to:
+Notion registers OAuth clients dynamically (DCR), and OpenCode 2.6.7 treats a configured `client_id` as a static client.
+When `options.oauth` supplies `redirectUri`, only `redirectUri` is passed to `openCodeOAuthConfig` and forwarded as
+`redirect_uri`; `clientId` is accepted for schema compatibility and ignored, and `client_secret` is always refused.
 
 ```json
 {
-  "oauth": { "redirectUri": "https://vm.example.test/oauth/notion/callback", "callbackPort": 8765 }
+  "oauth": {
+    "redirectUri": "https://app.example.test/connected"
+  }
 }
 ```
 
-The same block is accepted under `accounts.<alias>.oauth` for one alias, and the pair must be set together: a
-`redirectUri` without `callbackPort`, or the reverse, is half a redirect and is refused. A redirect is an `https:` URL,
-or an `http:` URL on `localhost`, `127.0.0.1` or `[::1]`; a user name, a password, a query and a fragment are refused.
+For existing OpenCode configurations, legacy `callbackPort` (top-level or under `accounts.<alias>.oauth`), loopback
+`http:` redirect URIs, and the `NOTION_OAUTH_REDIRECT_URI` / `NOTION_OAUTH_CALLBACK_PORT` environment variables remain
+supported without forwarding `callbackPort` or `clientId` to `openCodeOAuthConfig`. When no redirect is configured,
+OpenCode uses its own loopback callback and Notion's discovery metadata.
 
-An environment pair fills both settings for a managed deployment:
+## Runtime accounts
 
-| Variable | Holds |
-|---|---|
-| `NOTION_OAUTH_REDIRECT_URI` | The address the browser is redirected to. |
-| `NOTION_OAUTH_CALLBACK_PORT` | The local port that address forwards to, from 1 to 65535. |
-
-Precedence is `accounts.<alias>.oauth`, then top-level `oauth`, then the environment pair. When none is set, the plugin
-forwards no redirect at all and OpenCode keeps its own loopback callback or Notion's client ID metadata document, so
-Notion's discovery is never overridden by a value nobody chose.
+In addition to static aliases declared in `options.accounts`, runtime accounts can be added and removed without
+restarting the plugin through the `accounts_add` and `accounts_remove` admin methods on the primary `notion` RPC
+registration (`accounts: "none"`, `class: "admin"`).
+Dynamic records are stored under `accounts.dynamic.v1` in plugin storage, merged after static aliases, and reloaded
+through the host MCP registry. Removing one dynamic account leaves sibling accounts active; static aliases are refused
+with `ACCOUNT_STATIC`. Skills remain unregistered while no owned account is connected and are disposed if all accounts
+disconnect.
 
 ## Requested and verified scopes
 

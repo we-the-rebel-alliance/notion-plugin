@@ -34,7 +34,9 @@ describe("the built plugin on the real OpenCode host", () => {
       expect(run.rpc?.id).toBe("notion")
       expect(run.rpc?.events).toEqual(["changed", "account"])
       const expected = [
+        "accounts_add",
         "accounts_list",
+        "accounts_remove",
         "calendar_agenda",
         "commit_calendar_cancel",
         "commit_calendar_create",

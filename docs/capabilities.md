@@ -9,6 +9,8 @@ Every method, source, action and bus event the manifest declares.
 |---|---|---|---|
 | `status` | read | none | none |
 | `accounts_list` | read | none | `notion-get-self` |
+| `accounts_add` | admin | none | none |
+| `accounts_remove` | admin | none | none |
 | `probe` | read | optional | `notion-get-self` |
 | `events_list` | read | optional | `notion-get-self`, `notion-search` |
 | `plan_revoke` | read | optional | none |

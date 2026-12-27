@@ -147,6 +147,8 @@ describe("probe", () => {
     const table = {
       status: { description: "status", input: { type: "object", properties: {}, additionalProperties: false }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
       accounts_list: { description: "accounts_list", input: { type: "object", properties: {}, additionalProperties: false }, output: { type: "object", additionalProperties: true }, run: async () => ({ accounts: [], trust: "untrusted" }) },
+      accounts_add: { description: "accounts_add", input: { type: "object", properties: {}, additionalProperties: false }, output: { type: "object", additionalProperties: true }, run: async () => ({ alias: "a0123456789ab", name: "notion-a0123456789ab", addedAt: "2026-12-27T00:00:00.000Z", problems: [] }) },
+      accounts_remove: { description: "accounts_remove", input: { type: "object", properties: { alias: { type: "string" } }, required: ["alias"], additionalProperties: false }, output: { type: "object", additionalProperties: true }, run: async () => ({ alias: "a0123456789ab", name: "notion-a0123456789ab", removed: true, problems: [] }) },
       probe: { description: "probe", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
       events_list: { description: "events_list", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
       plan_revoke: plan,

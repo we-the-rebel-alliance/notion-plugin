@@ -1,35 +1,41 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { describe, expect, test } from "vitest"
+import { DYNAMIC_ACCOUNTS_STORAGE_KEY } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { registerNotionAccounts } from "../../src/accounts.ts"
 import { manifest } from "../../src/manifest.ts"
-import { OAUTH_PORT_ENV, OAUTH_REDIRECT_ENV } from "../../src/oauth.ts"
 
-// The environment a person's shell happens to carry must never reach these tests: the options reader takes the OAuth
-// environment pair from `process.env`, so it is saved, cleared and restored around every test.
-const AMBIENT: Record<string, string | undefined> = {}
-beforeEach(() => {
-  for (const key of [OAUTH_REDIRECT_ENV, OAUTH_PORT_ENV]) {
-    AMBIENT[key] = process.env[key]
-    delete process.env[key]
+function makeStorage() {
+  const data = new Map<string, unknown>()
+  return {
+    data,
+    get: async (key: string) => data.get(key),
+    set: async (key: string, value: unknown) => {
+      data.set(key, value)
+    },
   }
-})
-afterEach(() => {
-  for (const key of [OAUTH_REDIRECT_ENV, OAUTH_PORT_ENV]) {
-    if (AMBIENT[key] === undefined) delete process.env[key]
-    else process.env[key] = AMBIENT[key]
-  }
-})
+}
 
 function fakeContext(existing: Record<string, unknown> = {}) {
   const servers = new Map<string, unknown>(Object.entries(existing))
   const sets: [string, unknown][] = []
+  const removals: string[] = []
+  let mcpReloads = 0
+  const storage = makeStorage()
   const ctx = {
+    storage,
     mcp: {
+      reload: async () => {
+        mcpReloads += 1
+      },
       transform: async (callback: (editor: unknown) => void) => {
         await callback({
           get: (name: string) => servers.get(name),
           set: (name: string, config: unknown) => {
             servers.set(name, config)
             sets.push([name, config])
+          },
+          remove: (name: string) => {
+            servers.delete(name)
+            removals.push(name)
           },
         })
         return { dispose: async () => {} }
@@ -42,7 +48,16 @@ function fakeContext(existing: Record<string, unknown> = {}) {
       },
     },
   }
-  return { ctx: ctx as never, sets, servers }
+  return {
+    ctx: ctx as never,
+    sets,
+    removals,
+    servers,
+    storage,
+    get mcpReloads() {
+      return mcpReloads
+    },
+  }
 }
 
 const remote = (url: string, oauth: unknown = { scope: "default" }) => ({ type: "remote", url, oauth })
@@ -64,6 +79,7 @@ describe("account registration and the user's own notion entry", () => {
     expect(result.source).toMatchObject({ type: "adopted", signIn: "own" })
     expect(result.registered).toEqual([])
     expect(fake.sets).toEqual([])
+    expect(result.owned("default")).toBe(true)
   })
 
   test("reports another URL as a conflict, hides its path, and leaves it alone", async () => {
@@ -72,6 +88,7 @@ describe("account registration and the user's own notion entry", () => {
     expect(result.source).toMatchObject({ type: "conflict", url: "https://another.example.com/…" })
     expect(result.registered).toEqual([])
     expect(fake.sets).toEqual([])
+    expect(result.owned("default")).toBe(false)
     expect(JSON.stringify(result)).not.toContain("token=secret")
   })
 
@@ -80,12 +97,13 @@ describe("account registration and the user's own notion entry", () => {
     const result = await registerNotionAccounts(fake.ctx, manifest, {})
     expect(result.source).toMatchObject({ type: "conflict", url: "a local command" })
     expect(fake.sets).toEqual([])
+    expect(result.owned("default")).toBe(false)
   })
 
   test("fails closed when the person's notion entry cannot be read", async () => {
-    const sets: [string, unknown][] = []
     let transforms = 0
     const ctx = {
+      storage: makeStorage(),
       mcp: {
         transform: async () => {
           transforms += 1
@@ -101,10 +119,9 @@ describe("account registration and the user's own notion entry", () => {
     expect(result.problems[0]).toContain("UNAVAILABLE")
     expect(result.problems[0]).toContain("mcp.servers.notion")
     expect(transforms).toBe(1)
-    expect(sets).toEqual([])
   })
 
-  test("registers one server per alias, and only the non-default aliases when notion is adopted", async () => {
+  test("registers one server per alias, and preserves an adopted or conflicting root server during dynamic add/remove", async () => {
     const fake = fakeContext()
     const options = { accounts: { work: {}, personal: {} } }
     const result = await registerNotionAccounts(fake.ctx, manifest, options)
@@ -116,5 +133,30 @@ describe("account registration and the user's own notion entry", () => {
     expect(mixed.source).toMatchObject({ type: "adopted" })
     expect(mixed.registered).toEqual(["work", "personal"])
     expect(adopted.sets.map(([name]) => name)).toEqual(["notion-work", "notion-personal"])
+
+    const added = await mixed.add({ label: "Second Workspace", ownerId: "notion:u-two" })
+    expect(added.ok).toBe(true)
+    if (!added.ok) return
+    expect(adopted.servers.has("notion")).toBe(true)
+    expect(adopted.servers.has(`notion-${added.value.alias}`)).toBe(true)
+    expect(adopted.storage.data.has(DYNAMIC_ACCOUNTS_STORAGE_KEY)).toBe(true)
+    expect(mixed.owned("default")).toBe(true)
+    expect(mixed.owned(added.value.alias)).toBe(true)
+  })
+
+  test("uses server-name ownership without overwriting a conflicting root entry when adding a dynamic account", async () => {
+    const fake = fakeContext({ notion: remote("https://other.example.com/mcp") })
+    const setup = await registerNotionAccounts(fake.ctx, manifest, {})
+    expect(setup.source?.type).toBe("conflict")
+    expect(setup.owned("default")).toBe(false)
+    expect(fake.sets).toEqual([])
+
+    const added = await setup.add({ label: "Work" })
+    expect(added.ok).toBe(true)
+    if (!added.ok) return
+    expect(setup.owned(added.value.alias)).toBe(true)
+    expect(fake.servers.get("notion")).toEqual(remote("https://other.example.com/mcp"))
+    expect(fake.servers.has(`notion-${added.value.alias}`)).toBe(true)
+    expect(setup.serverToAlias().get(`notion-${added.value.alias}`)).toBe(added.value.alias)
   })
 })

@@ -6,8 +6,8 @@ The options and their defaults, generated from `capabilities.options`.
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do. |
-| `accounts` | object | none | One profile per account alias; the vendor's MCP server holds each alias's sign-in. An alias may set oauth to name the redirect a proxy forwards. |
-| `oauth` | object | none | The OAuth redirect a sign-in uses when a proxy forwards the callback to this machine. Leave it out and OpenCode uses its own loopback callback or Notion's client ID metadata document; NOTION_OAUTH_REDIRECT_URI and NOTION_OAUTH_CALLBACK_PORT fill both when it is absent. |
+| `accounts` | object | none | One profile per account alias; the vendor's MCP server holds each alias's sign-in. An alias may set oauth for backwards-compatible redirect settings. |
+| `oauth` | object | none | OAuth redirect options for Notion's dynamic client registration flow (redirectUri, optional legacy callbackPort; clientId is ignored and client_secret is refused). Leave it out to use OpenCode's own loopback callback; NOTION_OAUTH_REDIRECT_URI and NOTION_OAUTH_CALLBACK_PORT fill absent values. |
 | `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested. |
 <!-- /generated:configuration -->
 

@@ -1,7 +1,20 @@
 import type { Mcp, Plugin } from "@opencode/plugin"
-import { accountsOf, registerAccounts } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import {
+  accountName,
+  accountsOf,
+  createDynamicAccountsManager,
+  type AccountProfile,
+  type AccountStorage,
+  type DynamicAccountAddInput,
+  type DynamicAccountAddOutput,
+  type DynamicAccountEntry,
+  type DynamicAccountRemoveInput,
+  type DynamicAccountRemoveOutput,
+  type DynamicAccountResult,
+  type DynamicAccountsContext,
+} from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
-import { oauthRedirectFrom, type OAuthRedirect } from "./oauth.ts"
+import { oauthConfigFrom } from "./oauth.ts"
 import { displayUrl, NOTION_MCP_URL, serverConfig } from "./provider/server.ts"
 
 /** Who owns the `notion` server: this plugin, the user's own entry at Notion's URL, or a server at another URL. */
@@ -14,15 +27,40 @@ export interface ServerSource {
   readonly signIn?: "oauth" | "own"
 }
 
-/** What account registration did, and what it could not. */
-interface AccountsSetup {
-  /** Every alias the options declare, in their order. */
+/** Context required to register and manage static and dynamic Notion MCP accounts. */
+export interface NotionAccountsContext {
+  readonly mcp: Pick<Plugin.Context["mcp"], "transform"> & { readonly reload?: (() => Promise<unknown>) | undefined }
+  readonly integration: Pick<Plugin.Context["integration"], "transform"> & { readonly reload?: (() => Promise<unknown>) | undefined }
+  readonly storage: AccountStorage
+}
+
+/** Live account registration and runtime dynamic-account management. */
+export interface AccountsSetup {
+  /** Every active alias (static options plus dynamic storage), read live from the manager. */
   readonly aliases: readonly string[]
-  /** The aliases whose MCP server this plugin registered. */
+  /** Read every active alias synchronously after runtime additions or removals. */
+  currentAliases(): readonly string[]
+  /** Read active merged account profiles synchronously for `register(..., { getAccounts })`. */
+  profiles(): readonly AccountProfile[]
+  /** Map each active MCP server name back to its alias, read live from the manager. */
+  serverToAlias(): ReadonlyMap<string, string>
+  /** True when the given alias's MCP server is owned by this plugin (not a conflicting user entry). */
+  owned(alias: string): boolean
+  /** The aliases whose MCP server this plugin registered during initial sync. */
   readonly registered: readonly string[]
   readonly problems: readonly string[]
   /** The state of the `notion` server name: registered, adopted, or in conflict with the user's own entry. */
   readonly source?: ServerSource
+  add(input?: DynamicAccountAddInput): Promise<DynamicAccountResult<DynamicAccountAddOutput>>
+  remove(input: DynamicAccountRemoveInput): Promise<DynamicAccountResult<DynamicAccountRemoveOutput>>
+  list(): Promise<readonly DynamicAccountEntry[]>
+  sync(): Promise<void>
+}
+
+interface RawMcpEditor {
+  get?: (name: string) => Mcp.ServerConfig | undefined
+  set: (name: string, config: unknown) => void
+  remove?: (name: string) => void
 }
 
 /** The safe address of a user's conflicting server: another origin hides its path, which can hold a secret. */
@@ -35,23 +73,55 @@ function conflictUrl(url: string): string {
   }
 }
 
+function closedSetup(
+  initialAliases: readonly string[],
+  problems: readonly string[],
+  source: ServerSource | undefined,
+  owns: (alias: string) => boolean,
+  rootServer: string,
+  reason: string,
+): AccountsSetup {
+  const unavailable = () => ({
+    ok: false as const,
+    code: "ACCOUNT_INVALID" as const,
+    what: reason,
+    next: "Fix the account configuration or storage problem, then restart OpenCode.",
+  })
+  return {
+    aliases: initialAliases,
+    currentAliases: () => initialAliases,
+    profiles: () => [],
+    serverToAlias: () => new Map(initialAliases.map((alias) => [accountName(rootServer, alias), alias])),
+    owned: owns,
+    registered: [],
+    problems,
+    ...(source === undefined ? {} : { source }),
+    add: async () => unavailable(),
+    remove: async () => unavailable(),
+    list: async () => [],
+    sync: async () => {},
+  }
+}
+
 /**
- * Registers one vendor MCP server per alias through `registerAccounts`. The `default` alias uses the name `notion`,
- * every other alias `notion-<alias>`.
+ * Registers static and dynamically managed Notion MCP servers through `createDynamicAccountsManager`.
  *
- * The user's own `mcp.servers.notion` is read for its type, URL and whether `oauth` is `false`; its headers are never
- * read. An entry at Notion's URL is adopted unchanged, so its token or OAuth settings keep working; an entry at another
- * URL, or a local command, is a conflict: the plugin registers no `notion` server and status reports it, rather than
- * replacing what the person configured.
+ * The user's own `mcp.servers.notion` is inspected by server name: an entry at Notion's URL is adopted unchanged, and
+ * an entry at another URL or a local command is reported as a conflict and left untouched. Server ownership checks
+ * compare against the root server name rather than hardcoding an alias string.
  */
 export async function registerNotionAccounts(
-  ctx: Pick<Plugin.Context, "mcp" | "integration">,
+  ctx: NotionAccountsContext,
   manifest: Manifest,
   options: Readonly<Record<string, unknown>>,
 ): Promise<AccountsSetup> {
+  const rootServer = manifest.plugin.name
+  const isRootServer = (name: string): boolean => name === rootServer
   const plan = accountsOf(manifest, options)
-  if (!plan.ok) return { aliases: [], registered: [], problems: plan.problems }
-  const aliases = plan.value.accounts.map((account) => account.alias)
+  if (!plan.ok) {
+    return closedSetup([], plan.problems, undefined, () => true, rootServer, plan.problems.join("; "))
+  }
+  const initialAliases = plan.value.accounts.map((account) => account.alias)
   const expected = displayUrl(NOTION_MCP_URL)
   const problems: string[] = []
 
@@ -59,15 +129,17 @@ export async function registerNotionAccounts(
   let readFailed = false
   try {
     await ctx.mcp.transform((editor) => {
-      existing = editor.get("notion")
+      existing = editor.get(rootServer)
     })
   } catch (error) {
     readFailed = true
     const reason = error instanceof Error ? error.message : String(error)
-    problems.push(`UNAVAILABLE: The user's notion MCP entry could not be read (${reason}). Next step: Fix or remove mcp.servers.notion, then restart OpenCode.`)
+    problems.push(`UNAVAILABLE: The user's ${rootServer} MCP entry could not be read (${reason}). Next step: Fix or remove mcp.servers.${rootServer}, then restart OpenCode.`)
   }
-  // Fail closed: without knowing whether the person's `notion` entry is theirs, registering over it could replace it.
-  if (readFailed) return { aliases, registered: [], problems }
+  // Fail closed: without knowing whether the person's root entry is theirs, registering over it could replace it.
+  if (readFailed) {
+    return closedSetup(initialAliases, problems, undefined, () => false, rootServer, problems[0] ?? "MCP configuration could not be read")
+  }
 
   let source: ServerSource | undefined
   if (existing !== undefined) {
@@ -82,36 +154,84 @@ export async function registerNotionAccounts(
     }
   }
 
-  // An adopted or conflicting `notion` entry is the user's: do not replace it. The other aliases have their own names.
-  const skipDefault = source?.type === "adopted" || source?.type === "conflict"
-  const toRegister = aliases.filter((alias) => !(skipDefault && alias === "default"))
-  let registered: readonly string[] = []
-  if (toRegister.length > 0) {
-    const declared = options["accounts"]
-    const narrowed =
-      skipDefault && declared !== undefined && typeof declared === "object" && declared !== null
-        ? {
-            ...options,
-            accounts: Object.fromEntries(toRegister.map((alias) => [alias, (declared as Record<string, unknown>)[alias] ?? {}])),
-          }
-        : options
-    let result: Awaited<ReturnType<typeof registerAccounts>>
-    try {
-      // Check every alias's redirect before registering, so one bad value registers no server.
-      const redirects = new Map<string, OAuthRedirect | undefined>()
-      for (const alias of toRegister) redirects.set(alias, oauthRedirectFrom(narrowed, alias))
-      result = await registerAccounts(ctx, {
-        manifest,
-        options: narrowed,
-        server: (account) => serverConfig(redirects.get(account.alias)),
-      })
-    } catch (error) {
-      return { aliases, registered: [], problems: [error instanceof Error ? error.message : String(error)], ...(source === undefined ? {} : { source }) }
+  const skipRoot = source?.type === "adopted" || source?.type === "conflict"
+  const owns = (alias: string): boolean => !(isRootServer(accountName(rootServer, alias)) && source?.type === "conflict")
+
+  const oauthByAlias = new Map<string, ReturnType<typeof oauthConfigFrom>>()
+  let fallbackOauth: ReturnType<typeof oauthConfigFrom>
+  try {
+    fallbackOauth = oauthConfigFrom(options)
+    for (const alias of initialAliases) {
+      if (skipRoot && isRootServer(accountName(rootServer, alias))) continue
+      oauthByAlias.set(alias, oauthConfigFrom(options, alias))
     }
-    registered = result.accounts.map((account) => account.alias)
-    problems.push(...result.problems)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return closedSetup(initialAliases, [message], source, owns, rootServer, message)
   }
 
-  return { aliases, registered, problems, ...(source === undefined ? {} : { source }) }
-}
+  // Wrap mcp.transform so neither static nor dynamic sync ever overwrites or removes an adopted/conflicting root entry.
+  const guardedCtx: DynamicAccountsContext = {
+    storage: ctx.storage,
+    integration: ctx.integration,
+    mcp: {
+      ...(ctx.mcp.reload === undefined ? {} : { reload: () => ctx.mcp.reload!() }),
+      transform: (callback) =>
+        ctx.mcp.transform((raw: unknown) => {
+          if (!skipRoot) {
+            callback(raw)
+            return
+          }
+          const editor = raw as RawMcpEditor
+          const wrappedEditor: RawMcpEditor = {
+            ...(typeof editor.get === "function" ? { get: (name: string) => editor.get!(name) } : {}),
+            set: (name: string, config: unknown) => {
+              if (isRootServer(name)) return
+              editor.set(name, config)
+            },
+            ...(typeof editor.remove === "function"
+              ? {
+                  remove: (name: string) => {
+                    if (isRootServer(name)) return
+                    editor.remove!(name)
+                  },
+                }
+              : {}),
+          }
+          callback(wrappedEditor)
+        }),
+    },
+  }
 
+  const manager = createDynamicAccountsManager(guardedCtx, {
+    manifest,
+    options,
+    server: (account, _name) => serverConfig(oauthByAlias.get(account.alias) ?? fallbackOauth),
+  })
+
+  const registration = await manager.sync()
+  const registered = registration.accounts
+    .map((account) => account.alias)
+    .filter((alias) => !(skipRoot && isRootServer(accountName(rootServer, alias))))
+  problems.push(...registration.problems)
+
+  const currentAliases = () => manager.profiles().map((account) => account.alias)
+  return {
+    get aliases() {
+      return currentAliases()
+    },
+    currentAliases,
+    profiles: () => manager.profiles(),
+    serverToAlias: () => new Map(manager.profiles().map((account) => [accountName(rootServer, account.alias), account.alias])),
+    owned: owns,
+    registered,
+    problems,
+    ...(source === undefined ? {} : { source }),
+    add: (input) => manager.add(input),
+    remove: (input) => manager.remove(input),
+    list: () => manager.list(),
+    sync: async () => {
+      await manager.sync()
+    },
+  }
+}

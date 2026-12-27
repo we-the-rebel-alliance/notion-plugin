@@ -25,19 +25,29 @@ function stateOf(status: string | undefined): AccountData["state"] {
  * watcher is injectable: a test passes a fake context and a fake emit. It never emits `changed`, because the plugin
  * makes no write of its own, and it never carries content.
  */
-export function watchAccountStatus(ctx: WatchContext, aliases: readonly string[], emit: EmitAccount, forget: (alias: string) => void = () => {}): () => Promise<void> {
-  const byServer = new Map(aliases.map((alias) => [accountName("notion", alias), alias]))
+export function watchAccountStatus(
+  ctx: WatchContext,
+  aliases: readonly string[] | (() => readonly string[]),
+  emit: EmitAccount,
+  forget: (alias: string) => void = () => {},
+  onStatusChange: () => Promise<void> | void = () => {},
+): () => Promise<void> {
   const stopped = new AbortController()
 
   const changed = async (server: string): Promise<void> => {
+    const active = typeof aliases === "function" ? aliases() : aliases
+    const byServer = new Map(active.map((alias) => [accountName("notion", alias), alias]))
     const alias = byServer.get(server)
     if (alias === undefined) return
     const entry = (await ctx.mcp.list()).data.find((candidate) => candidate.name === server)
-    const state = stateOf(entry?.status.status)
+    const rawStatus = (entry?.status as { readonly status?: unknown } | undefined)?.status
+    const statusText = typeof rawStatus === "string" ? rawStatus : undefined
+    const state = stateOf(statusText)
     // An alias that needs a sign-in again, or whose server failed or reconnects, may come back as another person or
     // workspace.
     if (state !== "ready") forget(alias)
-    if (entry?.status.status === "pending") return
+    await onStatusChange()
+    if (statusText === "pending") return
     await emit("account", { account: alias, state })
   }
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.0.0-beta.6] - 2026-12-27
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.4, commit `df67af905f984eb7d88ec2eae63bedfa25e61bc2`.
+- **OAuth client options:** Notion uses dynamic client registration, so `options.oauth.clientId` is ignored and only
+  `redirectUri` is passed to `oauthClientOptions` and `openCodeOAuthConfig` (`client_secret` is always refused).
+  Existing `callbackPort` settings (top-level or per-alias), legacy loopback `http:` redirects, and
+  `NOTION_OAUTH_REDIRECT_URI` / `NOTION_OAUTH_CALLBACK_PORT` remain supported for existing OpenCode configurations.
+- **Quiet skills until connected:** `notion` and `notion-write` stay unregistered until at least one owned account is
+  in the `ready` state, using `createQuietSurface` and `hasConnectedAccount`, and are disposed when disconnected or torn
+  down.
+- **Dynamic accounts:** runtime accounts are managed through `createDynamicAccountsManager` with `ctx.storage` key
+  `accounts.dynamic.v1`, live `getAccounts` registration, live alias tracking in `status`, `accounts_list` and status
+  watching, live MCP action allowance refresh, and `accounts_add` / `accounts_remove` admin methods on the primary `notion` RPC registration.
+- **Rate limits:** `events_list` preserves `retryAfterSec` on `RATE_LIMITED` refusals directly through `refusal(...)`.
+- **Ownership checks:** MCP server ownership checks compare against the root server name rather than a literal alias.
+
 ## 0.0.0-beta.5 (2026-12-27)
 
 - **Page update event binding:** `notion.page-update` no longer requires `command` in its input schema. When `command`

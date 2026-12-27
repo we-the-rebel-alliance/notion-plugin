@@ -35,7 +35,7 @@ const ACCOUNTS_LIST_OUTPUT = {
 
 /** List every connected Notion account alias with its user and workspace identity, omitting signed-out aliases. */
 export function accountsListHandler(deps: {
-  readonly aliases: readonly string[]
+  readonly aliases: readonly string[] | (() => readonly string[])
   readonly mcp: Pick<Plugin.Context["mcp"], "list">
   readonly provider: { reader: (alias: string, call: MethodCall) => NotionReader }
   readonly identities: Identities
@@ -45,10 +45,11 @@ export function accountsListHandler(deps: {
     input: EMPTY,
     output: ACCOUNTS_LIST_OUTPUT,
     async run(_input, call) {
+      const aliases = typeof deps.aliases === "function" ? deps.aliases() : deps.aliases
       const servers = (await deps.mcp.list().catch(() => ({ data: [] }))).data
       const byName = new Map(servers.map((server) => [server.name, server] as const))
       const accounts: Array<Record<string, unknown>> = []
-      for (const alias of deps.aliases) {
+      for (const alias of aliases) {
         const server = byName.get(accountName("notion", alias))
         const serverState = server === undefined ? undefined : (server.status as { status?: unknown } | undefined)?.status
         if (server !== undefined && typeof serverState === "string" && serverState !== "connected") continue

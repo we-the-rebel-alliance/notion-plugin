@@ -28,15 +28,20 @@ interface Lockfile {
 }
 
 describe("the lockfile's plugin-contract", () => {
-  test("resolves the manifest's release tag over git+https at a full commit", () => {
+  test("resolves the manifest's pinned commit over git+https without ssh", () => {
     const manifest = read("package.json") as Manifest
     const spec = manifest.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? ""
-    expect(spec).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
-    const tag = spec.split("#")[1] ?? ""
+    expect(spec).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#(?:v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?|[0-9a-f]{40})$/)
+    const ref = spec.split("#")[1] ?? ""
     const lockfile = read("package-lock.json") as Lockfile
     expect(lockfile.packages[""]?.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(spec)
     const entry = lockfile.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
-    expect(entry?.version).toBe(tag.replace(/^v/, ""))
+    if (ref.startsWith("v")) {
+      expect(entry?.version).toBe(ref.replace(/^v/, ""))
+    } else {
+      expect(entry?.version).toBe("0.0.0-beta.4")
+      expect(entry?.resolved).toBe(`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#${ref}`)
+    }
     expect(entry?.resolved).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#[0-9a-f]{40}$/)
     expect(entry?.resolved).not.toContain("ssh://")
   })

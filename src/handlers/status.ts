@@ -32,17 +32,19 @@ interface StatusDeps {
   readonly manifest: Manifest
   readonly version: string
   readonly hostVersion: string
-  readonly aliases: readonly string[]
+  readonly aliases: readonly string[] | (() => readonly string[])
   readonly problems: readonly string[]
   readonly mcp: Pick<Plugin.Context["mcp"], "list">
   readonly identities: Identities
 }
 
+const currentAliasesOf = (aliases: StatusDeps["aliases"]): readonly string[] => (typeof aliases === "function" ? aliases() : aliases)
+
 /** One alias's signal from its MCP server's state, with the owner from the identity cache when a probe answered. */
-async function signalsOf(deps: StatusDeps): Promise<Readonly<Record<string, AccountSignal | undefined>>> {
+async function signalsOf(deps: StatusDeps, aliases: readonly string[]): Promise<Readonly<Record<string, AccountSignal | undefined>>> {
   const servers = (await deps.mcp.list()).data
   const signals: Record<string, AccountSignal | undefined> = {}
-  for (const alias of deps.aliases) {
+  for (const alias of aliases) {
     const name = accountName("notion", alias)
     const server = servers.find((candidate) => candidate.name === name)
     const identity = deps.identities.get(alias)
@@ -84,13 +86,14 @@ interface StatusReader {
  * trace; the command view has no call, and the recorder starts a root trace.
  */
 export function createStatus(deps: StatusDeps): StatusReader {
-  const profiles: readonly AccountProfile[] = deps.aliases.map((alias) => ({ alias }))
   const telemetry = createAccountTelemetry(deps.manifest, { version: deps.version })
   const read = async (unguardedAgents: UnguardedAgentsResult, trace?: AccountTelemetryTrace): Promise<StatusAnswer> => {
+    const aliases = currentAliasesOf(deps.aliases)
+    const profiles: readonly AccountProfile[] = aliases.map((alias) => ({ alias }))
     const problems = [...deps.problems]
     let accounts: readonly AccountStatus[]
     try {
-      accounts = accountStatuses(profiles, await signalsOf(deps))
+      accounts = accountStatuses(profiles, await signalsOf(deps, aliases))
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       problems.push(redactReason(`UNAVAILABLE: the account states could not be read (${reason}). Next step: restart OpenCode and run /notion status again.`))

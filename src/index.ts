@@ -1,8 +1,16 @@
 import { Plugin } from "@opencode/plugin"
 import { accessLevel, rulesFor, unguardedAgents } from "@we-the-rebel-alliance/plugin-contract/access"
-import { accountName, redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
-import { assertHost, createMcpActionAllowance, register } from "@we-the-rebel-alliance/plugin-contract/register"
+import {
+  accountName,
+  createQuietSurface,
+  hasConnectedAccount,
+  redactReason,
+  type AccountStatus,
+} from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { assertHost, createMcpActionAllowance, register, type McpActionAllowance } from "@we-the-rebel-alliance/plugin-contract/register"
+import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { registerNotionAccounts, type ServerSource } from "./accounts.ts"
+import { accountsAddHandler, accountsRemoveHandler } from "./handlers/accounts-manage.ts"
 import { actionHandlers } from "./actions.ts"
 import { accountsListHandler } from "./handlers/accounts-list.ts"
 import { calendarAgendaHandler } from "./handlers/calendar.ts"
@@ -24,6 +32,57 @@ function conflictProblem(source: ServerSource): string {
   return `Your mcp.servers.notion points at ${source.url}; point it at the Notion MCP URL or remove it, then restart OpenCode.`
 }
 
+/** Read current connection states for the owned active aliases so skills stay quiet until connected. */
+async function readAccountStates(
+  mcp: Pick<Plugin.Context["mcp"], "list">,
+  rootServer: string,
+  aliases: readonly string[],
+): Promise<readonly Pick<AccountStatus, "state">[]> {
+  if (aliases.length === 0) return []
+  const servers = await mcp.list().catch(() => undefined)
+  if (servers === undefined) return []
+  const byName = new Map(
+    servers.data.map((entry) => {
+      const raw = entry.status as { readonly status?: unknown } | undefined
+      return [entry.name, typeof raw?.status === "string" ? raw.status : undefined] as const
+    }),
+  )
+  return aliases.map((alias) => {
+    const status = byName.get(accountName(rootServer, alias))
+    if (status === "connected") return { state: "ready" as const }
+    if (status === "needs_auth" || status === undefined) return { state: "needs_sign_in" as const }
+    return { state: "error" as const }
+  })
+}
+
+/** Keep MCP action allowance synchronized as dynamic accounts are added or removed at runtime. */
+function createLiveMcpActionAllowance(
+  plugin: string,
+  getAliases: () => readonly string[],
+  manifestValue: Manifest,
+  routes: typeof RAW_WRITE_ROUTES,
+): McpActionAllowance {
+  let key = JSON.stringify([...getAliases()].sort())
+  let current = createMcpActionAllowance({ plugin, aliases: getAliases(), manifest: manifestValue, routes })
+  const refresh = (): McpActionAllowance => {
+    const aliases = getAliases()
+    const nextKey = JSON.stringify([...aliases].sort())
+    if (nextKey !== key) {
+      key = nextKey
+      current = createMcpActionAllowance({ plugin, aliases, manifest: manifestValue, routes })
+    }
+    return current
+  }
+  return {
+    dispatch: (callId, action) => refresh().dispatch(callId, action),
+    allows: (callId, action) => refresh().allows(callId, action),
+    routeFor: (actionOrTool) => refresh().routeFor(actionOrTool),
+    get actions() {
+      return refresh().actions
+    },
+  }
+}
+
 export default Plugin.define({
   id: manifest.plugin.name,
   async setup(ctx) {
@@ -31,24 +90,53 @@ export default Plugin.define({
     // Check every skill before anything registers, so a malformed file fails setup with one clear SCHEMA_VIOLATION.
     const skills = readSkills()
     const options = ctx.options ?? {}
+    const rootServer = manifest.plugin.name
     const accounts = await registerNotionAccounts(ctx, manifest, options)
     const cache = identities()
-    const owned = (alias: string) => !(alias === "default" && accounts.source?.type === "conflict")
-    const allowance = createMcpActionAllowance({ plugin: manifest.plugin.name, aliases: accounts.aliases, manifest, routes: RAW_WRITE_ROUTES })
+    const owned = (alias: string) => accounts.owned(alias)
+    const liveAliases = () => accounts.currentAliases()
+    const ownedAliases = () => accounts.currentAliases().filter(owned)
+    const allowance = createLiveMcpActionAllowance(rootServer, liveAliases, manifest, RAW_WRITE_ROUTES)
     const provider = createProvider({ tool: ctx.tool, mcp: ctx.mcp, owned, allowance })
     const problems = [...accounts.problems, ...(accounts.source?.type === "conflict" ? [conflictProblem(accounts.source)] : [])]
+    const currentStates = () => readAccountStates(ctx.mcp, rootServer, ownedAliases())
+
+    const skillSurface = await createQuietSurface({
+      connected: hasConnectedAccount(await currentStates()),
+      register: async () => {
+        const reg = await registerSkills(ctx, skills)
+        return () => reg.dispose()
+      },
+    })
+    const syncSkillSurface = async () => {
+      await skillSurface.setConnected(hasConnectedAccount(await currentStates()))
+    }
+
     const status = createStatus({
       manifest,
       version,
       hostVersion: ctx.app.version,
-      aliases: accounts.aliases,
+      aliases: liveAliases,
       problems,
       mcp: ctx.mcp,
       identities: cache,
     })
     const handlers = {
       status: status.handler,
-      accounts_list: accountsListHandler({ aliases: accounts.aliases, mcp: ctx.mcp, provider, identities: cache }),
+      accounts_list: accountsListHandler({ aliases: liveAliases, mcp: ctx.mcp, provider, identities: cache }),
+      accounts_add: accountsAddHandler({
+        add: (input) => accounts.add(input),
+        onAdded: async () => {
+          await syncSkillSurface()
+        },
+      }),
+      accounts_remove: accountsRemoveHandler({
+        remove: (input) => accounts.remove(input),
+        onRemoved: async (output) => {
+          cache.clear(output.alias)
+          await syncSkillSurface()
+        },
+      }),
       probe: probeHandler(provider, cache),
       events_list: eventsHandler(provider, cache),
       calendar_agenda: calendarAgendaHandler(provider),
@@ -57,7 +145,7 @@ export default Plugin.define({
       revoke: revokeHandler({
         clearIdentity: (alias) => cache.clear(alias),
         revokeAccount: async (alias) => {
-          const server = accountName("notion", alias)
+          const server = accountName(rootServer, alias)
           const listed = await ctx.mcp.list().catch(() => undefined)
           const entry = listed?.data.find((item) => item.name === server)
           const integrationID = typeof entry?.integrationID === "string" && entry.integrationID.trim() !== "" ? entry.integrationID : server
@@ -70,18 +158,30 @@ export default Plugin.define({
               status: { status: "needs_auth", message: "Notion sign-in revoked for this alias. Sign in again." },
             })
             .catch(() => undefined)
+          await syncSkillSurface()
         },
       }),
       ...actionHandlers(provider, cache),
     }
-    const registration = await register(ctx, manifest, handlers, { telemetry: { version }, mcpGuard: allowance, classifyMcpCall: classifyNotionMcpCall })
-    const skillsRegistration = await registerSkills(ctx, skills)
+
+    const registration = await register(ctx, manifest, handlers, {
+      telemetry: { version },
+      mcpGuard: allowance,
+      classifyMcpCall: classifyNotionMcpCall,
+      getAccounts: () => accounts.profiles(),
+    })
+
     const level = accessLevel(options)
-    const rules = level.ok ? rulesFor(manifest, level.value, accounts.aliases) : []
-    const watched = accounts.aliases.filter(owned)
-    const stopWatch = watchAccountStatus(ctx, watched, (event, data) => registration.bus.emit(event, data), (alias) => cache.clear(alias))
+    const stopWatch = watchAccountStatus(
+      ctx,
+      ownedAliases,
+      (event, data) => registration.bus.emit(event, data),
+      (alias) => cache.clear(alias),
+      syncSkillSurface,
+    )
     const command = await registerStatusCommand(ctx, async () => {
       try {
+        const rules = level.ok ? rulesFor(manifest, level.value, liveAliases()) : []
         const agents = unguardedAgents((await ctx.agent.list()).data, rules)
         return status.read({ ok: true, agents })
       } catch (error) {
@@ -92,7 +192,7 @@ export default Plugin.define({
     return async () => {
       await stopWatch()
       await command.dispose().catch(() => undefined)
-      await skillsRegistration.dispose().catch(() => undefined)
+      await skillSurface.dispose().catch(() => undefined)
       await registration.dispose()
     }
   },

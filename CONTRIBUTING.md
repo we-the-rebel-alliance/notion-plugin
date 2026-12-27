@@ -60,5 +60,5 @@ and `personal`; it holds no real account, page or secret. `RECORD=1 npm test` wr
 
 ## Releases
 
-`v0.0.0-beta.5` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.0-beta.6` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `release.yml` and attaches the packed tarball, `conformance.json` and `SHA256SUMS`. Nothing is published to npm.
