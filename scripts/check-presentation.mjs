@@ -27,7 +27,7 @@ try {
 	execFileSync("tar", ["-xzf", join(out, filename), "-C", out]);
 	const dir = join(out, "package");
 	const { name, version, presentation, artwork } = indexPresentation(dir);
-	assert.equal(version, "0.0.0-beta.6");
+	assert.equal(version, "0.0.0-beta.7");
 	assert.equal(presentation.schemaVersion, 1);
 	assert.equal(presentation.provider.id, "notion");
 	const resolve = createRequire(join(dir, "package.json")).resolve;

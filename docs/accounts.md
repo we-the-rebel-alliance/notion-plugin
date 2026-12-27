@@ -31,22 +31,24 @@ the provider before any vendor tool runs.
 
 ## OAuth client options
 
-Notion registers OAuth clients dynamically (DCR), and OpenCode 2.6.7 treats a configured `client_id` as a static client.
-When `options.oauth` supplies `redirectUri`, only `redirectUri` is passed to `openCodeOAuthConfig` and forwarded as
-`redirect_uri`; `clientId` is accepted for schema compatibility and ignored, and `client_secret` is always refused.
+When `options.oauth` is configured, the validated value is passed to `openCodeOAuthConfig(checked.value)` so both
+`redirect_uri` and (when supplied) `client_id` are forwarded to OpenCode. Leave `clientId` out to keep dynamic client
+registration; `client_secret` is always refused. Anyone who previously signed in through a dynamically registered client
+must sign in again once when `clientId` is set.
 
 ```json
 {
   "oauth": {
-    "redirectUri": "https://app.example.test/connected"
+    "redirectUri": "https://app.example.test/connected",
+    "clientId": "https://app.example.test/oauth/client.json"
   }
 }
 ```
 
 For existing OpenCode configurations, legacy `callbackPort` (top-level or under `accounts.<alias>.oauth`), loopback
 `http:` redirect URIs, and the `NOTION_OAUTH_REDIRECT_URI` / `NOTION_OAUTH_CALLBACK_PORT` environment variables remain
-supported without forwarding `callbackPort` or `clientId` to `openCodeOAuthConfig`. When no redirect is configured,
-OpenCode uses its own loopback callback and Notion's discovery metadata.
+supported without forwarding `callbackPort` to `openCodeOAuthConfig`. When no redirect is configured, OpenCode uses its
+own loopback callback and Notion's discovery metadata.
 
 ## Runtime accounts
 

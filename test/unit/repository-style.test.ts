@@ -366,9 +366,9 @@ describe("repository style", () => {
       devDependencies?: Record<string, string>
       capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(pkg.version).toBe("0.0.0-beta.6")
+    expect(pkg.version).toBe("0.0.0-beta.7")
     expect(pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.4",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.5",
     )
     for (const name of ["@opencode/plugin", "@opencode/sdk", "@opencode/client"]) {
       expect(pkg.devDependencies?.[name]).toBe("2.6.7")
@@ -379,9 +379,9 @@ describe("repository style", () => {
       packages: Record<string, { version?: string; resolved?: string }>
     }
     const entry = lock.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
-    expect(entry?.version).toBe("0.0.0-beta.4")
+    expect(entry?.version).toBe("0.0.0-beta.5")
     expect(entry?.resolved).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#df67af905f984eb7d88ec2eae63bedfa25e61bc2",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#3081bcae078bbaa07cdee097e6dc96427004bce5",
     )
   })
 

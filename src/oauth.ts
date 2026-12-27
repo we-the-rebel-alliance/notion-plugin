@@ -1,15 +1,15 @@
 /**
- * OAuth client options for Notion's remote MCP server (dynamic client registration).
+ * OAuth client options for Notion's remote MCP server.
  *
- * Notion registers OAuth clients dynamically (DCR), and OpenCode 2.6.7 treats any configured `client_id` as a static
- * client, so `options.oauth.clientId` is intentionally ignored and never forwarded to `openCodeOAuthConfig` or the
- * MCP server configuration. Client secrets (`clientSecret` / `client_secret`) are always refused.
+ * When `options.oauth` configures `redirectUri`, the validated value (including optional `clientId`) is forwarded
+ * through `plugin-contract`'s `openCodeOAuthConfig(checked.value)` as `redirect_uri` and optional `client_id`. Leave
+ * `clientId` out to use dynamic client registration. Client secrets (`clientSecret` / `client_secret`) are always
+ * refused.
  *
  * For backwards compatibility with existing installs on ordinary OpenCode, legacy `callbackPort` (top-level or under
  * `accounts.<alias>.oauth`), loopback `http:` redirect URIs, and the `NOTION_OAUTH_REDIRECT_URI` /
- * `NOTION_OAUTH_CALLBACK_PORT` environment variables remain accepted for Notion's own MCP config mapping. Only
- * `{ redirectUri }` (never `callbackPort`, never `clientId`) is passed to `plugin-contract`'s `oauthClientOptions` and
- * `openCodeOAuthConfig`.
+ * `NOTION_OAUTH_CALLBACK_PORT` environment variables remain accepted for Notion's own MCP config mapping without
+ * passing `callbackPort` to `plugin-contract`.
  */
 import { oauthClientOptions, openCodeOAuthConfig } from "@we-the-rebel-alliance/plugin-contract/accounts"
 
@@ -22,13 +22,15 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "
 const ALLOWED_KEYS: ReadonlySet<string> = new Set(["clientId", "redirectUri", "callbackPort"])
 const FORBIDDEN_SECRET_KEYS: ReadonlySet<string> = new Set(["clientSecret", "client_secret"])
 
-/** OpenCode MCP `oauth` redirect fields produced for Notion (never carries `client_id` or `client_secret`). */
+/** OpenCode MCP `oauth` fields produced for Notion (never carries `client_secret`). */
 export interface NotionOAuthConfig {
+  readonly client_id?: string
   readonly redirect_uri?: string
   readonly callback_port?: number
 }
 
 interface ParsedOAuthBlock {
+  readonly clientId?: string
   readonly redirectUri?: string
   readonly callbackPort?: number
 }
@@ -57,20 +59,37 @@ function isLegacyLoopbackHttp(value: string): boolean {
   }
 }
 
-/** Validate a `redirectUri` using `plugin-contract` (for HTTPS URIs) or the legacy loopback rule. */
-function validateRedirectUri(raw: string, where: string): string {
+function validateClientId(clientId: string, where: string): string {
+  const checked = oauthClientOptions({ oauth: { redirectUri: "https://example.invalid/callback", clientId } })
+  if (!checked.ok || checked.value?.clientId === undefined) {
+    const detail = checked.ok ? "must be a valid HTTPS Client ID Metadata Document URL" : checked.problems.join("; ")
+    throw invalid(where, detail, `Fix ${where}.clientId in the plugin configuration.`)
+  }
+  const forwarded = openCodeOAuthConfig(checked.value)
+  return forwarded.client_id ?? checked.value.clientId
+}
+
+/** Validate `redirectUri` and optional `clientId` using `plugin-contract` (for HTTPS URIs) or the legacy loopback rule. */
+function validateOAuthPair(raw: string, where: string, clientId?: string): { readonly redirectUri: string; readonly clientId?: string } {
   const uri = raw.trim()
   if (uri === "") {
     throw invalid(`${where}.redirectUri`, "is empty, so it names no address", `Set ${where}.redirectUri to a valid URL or remove it.`)
   }
-  if (isLegacyLoopbackHttp(uri)) return uri
-  // Hand ONLY { redirectUri } to plugin-contract (never callbackPort, never clientId).
-  const checked = oauthClientOptions({ oauth: { redirectUri: uri } })
+  if (isLegacyLoopbackHttp(uri)) {
+    if (clientId === undefined) return { redirectUri: uri }
+    return { redirectUri: uri, clientId: validateClientId(clientId, where) }
+  }
+  // Hand { redirectUri, optional clientId } to plugin-contract (never callbackPort).
+  const checked = oauthClientOptions({ oauth: { redirectUri: uri, ...(clientId === undefined ? {} : { clientId }) } })
   if (!checked.ok || checked.value === undefined) {
     const detail = checked.ok ? "must be a valid HTTPS URL" : checked.problems.join("; ")
-    throw invalid(where, detail, `Fix ${where}.redirectUri in the plugin configuration.`)
+    throw invalid(where, detail, `Fix ${where} in the plugin configuration.`)
   }
-  return openCodeOAuthConfig({ redirectUri: checked.value.redirectUri }).redirect_uri
+  const forwarded = openCodeOAuthConfig(checked.value)
+  return {
+    redirectUri: forwarded.redirect_uri,
+    ...(forwarded.client_id === undefined ? {} : { clientId: forwarded.client_id }),
+  }
 }
 
 function parseBlock(block: unknown, where: string): ParsedOAuthBlock {
@@ -90,6 +109,15 @@ function parseBlock(block: unknown, where: string): ParsedOAuthBlock {
     }
   }
 
+  const rawClientId = block["clientId"]
+  let clientId: string | undefined
+  if (rawClientId !== undefined) {
+    if (typeof rawClientId !== "string") {
+      throw invalid(`${where}.clientId`, "must be a string if provided", `Remove ${where}.clientId or set it to a URL string.`)
+    }
+    clientId = rawClientId
+  }
+
   let redirectUri: string | undefined
   const rawUri = block["redirectUri"]
   if (rawUri !== undefined && rawUri !== null) {
@@ -97,14 +125,14 @@ function parseBlock(block: unknown, where: string): ParsedOAuthBlock {
       throw invalid(`${where}.redirectUri`, "must be an absolute URL string", `Set ${where}.redirectUri to an HTTPS URL or remove it.`)
     }
     if (rawUri !== "") {
-      redirectUri = validateRedirectUri(rawUri, where)
+      const validated = validateOAuthPair(rawUri, where, clientId)
+      redirectUri = validated.redirectUri
+      clientId = validated.clientId
     }
   }
 
-  // `clientId` is deliberately ignored because Notion uses dynamic client registration (DCR).
-  const rawClientId = block["clientId"]
-  if (rawClientId !== undefined && typeof rawClientId !== "string") {
-    throw invalid(`${where}.clientId`, "must be a string if provided", `Remove ${where}.clientId or set it to a URL string.`)
+  if (clientId !== undefined && redirectUri === undefined) {
+    clientId = validateClientId(clientId, where)
   }
 
   let callbackPort: number | undefined
@@ -117,6 +145,7 @@ function parseBlock(block: unknown, where: string): ParsedOAuthBlock {
   }
 
   return {
+    ...(clientId === undefined ? {} : { clientId }),
     ...(redirectUri === undefined ? {} : { redirectUri }),
     ...(callbackPort === undefined ? {} : { callbackPort }),
   }
@@ -127,7 +156,7 @@ function parseEnv(env: Readonly<Record<string, string | undefined>>): ParsedOAut
   const rawPort = env[OAUTH_PORT_ENV]?.trim() ?? ""
   let redirectUri: string | undefined
   if (rawUri !== "") {
-    redirectUri = validateRedirectUri(rawUri, OAUTH_REDIRECT_ENV)
+    redirectUri = validateOAuthPair(rawUri, OAUTH_REDIRECT_ENV).redirectUri
   }
   let callbackPort: number | undefined
   if (rawPort !== "") {
@@ -155,7 +184,7 @@ function profileOf(options: Readonly<Record<string, unknown>> | undefined, alias
  * Resolve OpenCode's MCP `oauth` configuration for one alias (or top-level options).
  *
  * Precedence per field: `accounts.<alias>.oauth` -> top-level `options.oauth` -> legacy env vars.
- * `clientId` is always ignored (DCR-only); `clientSecret` / `client_secret` are always refused.
+ * `clientId` is forwarded as `client_id` when configured; `clientSecret` / `client_secret` are always refused.
  * Legacy `callbackPort` is preserved locally without being passed to `plugin-contract`'s `oauthClientOptions` or
  * `openCodeOAuthConfig`.
  */
@@ -169,11 +198,13 @@ export function oauthConfigFrom(
   const fromTop = options === undefined ? {} : parseBlock(options["oauth"], "oauth")
   const fromEnv = parseEnv(env)
 
+  const clientId = fromAlias.clientId ?? fromTop.clientId
   const redirectUri = fromAlias.redirectUri ?? fromTop.redirectUri ?? fromEnv.redirectUri
   const callbackPort = fromAlias.callbackPort ?? fromTop.callbackPort ?? fromEnv.callbackPort
-  if (redirectUri === undefined && callbackPort === undefined) return undefined
+  if (clientId === undefined && redirectUri === undefined && callbackPort === undefined) return undefined
 
   return {
+    ...(clientId === undefined ? {} : { client_id: clientId }),
     ...(redirectUri === undefined ? {} : { redirect_uri: redirectUri }),
     ...(callbackPort === undefined ? {} : { callback_port: callbackPort }),
   }

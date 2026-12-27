@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/notion-plugin",
-  "version": "0.0.0-beta.6",
+  "version": "0.0.0-beta.7",
   "private": true,
   "description": "Notion's pages, databases, comments, files and calendar for an OpenCode agent, one MCP account per alias",
   "keywords": [
@@ -92,14 +92,14 @@
             "properties": {
               "oauth": {
                 "type": "object",
-                "description": "Optional OAuth redirect settings for this alias. Notion uses dynamic client registration, so clientId is ignored and client_secret is refused.",
+                "description": "Optional OAuth client settings for this alias. redirectUri and optional clientId are forwarded to OpenCode; client_secret is refused.",
                 "additionalProperties": false,
                 "properties": {
                   "clientId": {
                     "type": "string",
                     "minLength": 1,
                     "format": "uri",
-                    "description": "Accepted for schema compatibility and ignored because Notion uses dynamic client registration."
+                    "description": "HTTPS Client ID Metadata Document URL (<app>/oauth/client.json), forwarded as client_id when set. Leave it out for dynamic client registration."
                   },
                   "redirectUri": {
                     "type": "string",
@@ -121,14 +121,14 @@
         },
         "oauth": {
           "type": "object",
-          "description": "OAuth redirect options for Notion's dynamic client registration flow (redirectUri, optional legacy callbackPort; clientId is ignored and client_secret is refused). Leave it out to use OpenCode's own loopback callback; NOTION_OAUTH_REDIRECT_URI and NOTION_OAUTH_CALLBACK_PORT fill absent values.",
+          "description": "OAuth client options (redirectUri, optional clientId, optional legacy callbackPort; client_secret is refused). When set, redirectUri and clientId are forwarded to OpenCode. Leave it out to use OpenCode's own loopback callback; NOTION_OAUTH_REDIRECT_URI and NOTION_OAUTH_CALLBACK_PORT fill absent values.",
           "additionalProperties": false,
           "properties": {
             "clientId": {
               "type": "string",
               "minLength": 1,
               "format": "uri",
-              "description": "Accepted for schema compatibility and ignored because Notion uses dynamic client registration."
+              "description": "HTTPS Client ID Metadata Document URL (<app>/oauth/client.json), forwarded as client_id when set. Leave it out for dynamic client registration."
             },
             "redirectUri": {
               "type": "string",
@@ -2174,7 +2174,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.4",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.5",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.1.1",

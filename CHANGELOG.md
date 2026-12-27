@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.0-beta.7
+
+- Updates `@we-the-rebel-alliance/plugin-contract` to `v0.0.0-beta.5` (runtime account guard and tool prompting updates) and rebuilds the bundle.
+- Forwards `options.oauth.clientId` alongside `redirectUri` (as `client_id`) to OpenCode when configured; anyone who previously signed in through a dynamically registered client must sign in again once when `clientId` is set.
+
 ## [0.0.0-beta.6] - 2026-12-27
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.4, commit `df67af905f984eb7d88ec2eae63bedfa25e61bc2`.

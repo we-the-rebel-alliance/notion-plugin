@@ -1,9 +1,11 @@
 /**
- * OAuth client options for Notion's dynamic client registration (DCR) flow.
+ * OAuth client options for Notion's remote MCP server.
  *
- * `clientId` is intentionally ignored (OpenCode 2.6.7 treats a configured `client_id` as static), `clientSecret` /
- * `client_secret` are always refused, and legacy `callbackPort` / loopback redirects / `NOTION_OAUTH_*` environment
- * variables remain supported without handing `callbackPort` or `clientId` to `plugin-contract`'s `openCodeOAuthConfig`.
+ * When `options.oauth` configures `clientId` alongside `redirectUri`, both `client_id` and `redirect_uri` are
+ * forwarded via `plugin-contract`'s `openCodeOAuthConfig(checked.value)`. Without `clientId`, only `redirect_uri` is
+ * forwarded (dynamic client registration). `clientSecret` / `client_secret` are always refused, and legacy
+ * `callbackPort` / loopback redirects / `NOTION_OAUTH_*` environment variables remain supported without handing
+ * `callbackPort` to `plugin-contract`.
  */
 import { readFileSync } from "node:fs"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
@@ -68,7 +70,7 @@ function fakeContext() {
   return { ctx: ctx as never, sets, servers }
 }
 
-describe("options.oauth validation (DCR-only + legacy compatibility)", () => {
+describe("options.oauth validation (clientId + redirectUri forwarding + legacy compatibility)", () => {
   test("absent oauth and empty env keep scope alone", async () => {
     expect(oauthConfigFrom({}, undefined, {})).toBeUndefined()
     expect(serverConfig()).toEqual({ type: "remote", url: MCP_URL, oauth: { scope: "default" } })
@@ -78,11 +80,10 @@ describe("options.oauth validation (DCR-only + legacy compatibility)", () => {
     expect(fake.sets).toEqual([["notion", { type: "remote", url: MCP_URL, oauth: { scope: "default" } }]])
   })
 
-  test("ignores options.oauth.clientId and sets only redirect_uri for DCR", async () => {
+  test("forwards both client_id and redirect_uri when options.oauth sets clientId and redirectUri", async () => {
     const options = { oauth: { redirectUri: REDIRECT, clientId: CLIENT_ID } }
     const resolved = oauthConfigFrom(options, undefined, {})
-    expect(resolved).toEqual({ redirect_uri: REDIRECT })
-    expect("client_id" in (resolved ?? {})).toBe(false)
+    expect(resolved).toEqual({ client_id: CLIENT_ID, redirect_uri: REDIRECT })
     expect("client_secret" in (resolved ?? {})).toBe(false)
     expect("callback_port" in (resolved ?? {})).toBe(false)
 
@@ -93,15 +94,40 @@ describe("options.oauth validation (DCR-only + legacy compatibility)", () => {
     })
     expect(result.problems).toEqual([])
     expect(fake.sets).toEqual([
-      ["notion-work", { type: "remote", url: MCP_URL, oauth: { scope: "default", redirect_uri: REDIRECT } }],
-      ["notion-personal", { type: "remote", url: MCP_URL, oauth: { scope: "default", redirect_uri: REDIRECT } }],
+      ["notion-work", { type: "remote", url: MCP_URL, oauth: { scope: "default", client_id: CLIENT_ID, redirect_uri: REDIRECT } }],
+      ["notion-personal", { type: "remote", url: MCP_URL, oauth: { scope: "default", client_id: CLIENT_ID, redirect_uri: REDIRECT } }],
     ])
     for (const [, config] of fake.sets) {
       const oauth = (config as { oauth: Record<string, unknown> }).oauth
+      expect(oauth["client_id"]).toBe(CLIENT_ID)
       expect(oauth["redirect_uri"]).toBe(REDIRECT)
-      expect("client_id" in oauth).toBe(false)
       expect("client_secret" in oauth).toBe(false)
     }
+  })
+
+  test("forwards only redirect_uri when options.oauth omits clientId", async () => {
+    const options = { oauth: { redirectUri: REDIRECT } }
+    const resolved = oauthConfigFrom(options, undefined, {})
+    expect(resolved).toEqual({ redirect_uri: REDIRECT })
+    expect("client_id" in (resolved ?? {})).toBe(false)
+    expect("client_secret" in (resolved ?? {})).toBe(false)
+    expect("callback_port" in (resolved ?? {})).toBe(false)
+
+    const fake = fakeContext()
+    const result = await registerNotionAccounts(fake.ctx, manifest, {
+      ...options,
+      accounts: { work: {} },
+    })
+    expect(result.problems).toEqual([])
+    expect(fake.sets).toEqual([
+      ["notion-work", { type: "remote", url: MCP_URL, oauth: { scope: "default", redirect_uri: REDIRECT } }],
+    ])
+    const first = fake.sets[0]
+    expect(first).toBeDefined()
+    const oauth = (first![1] as { oauth: Record<string, unknown> }).oauth
+    expect(oauth["redirect_uri"]).toBe(REDIRECT)
+    expect("client_id" in oauth).toBe(false)
+    expect("client_secret" in oauth).toBe(false)
   })
 
   test("preserves legacy callbackPort without redirectUri and without failing the contract check", async () => {
@@ -124,6 +150,7 @@ describe("options.oauth validation (DCR-only + legacy compatibility)", () => {
 
     expect(oauthConfigFrom({})).toEqual({ redirect_uri: "https://env.example/connected", callback_port: 1455 })
     expect(oauthConfigFrom({ oauth: { redirectUri: REDIRECT, callbackPort: 8765, clientId: CLIENT_ID } })).toEqual({
+      client_id: CLIENT_ID,
       redirect_uri: REDIRECT,
       callback_port: 8765,
     })
@@ -143,10 +170,13 @@ describe("options.oauth validation (DCR-only + legacy compatibility)", () => {
     ])
   })
 
-  test("rejects clientSecret, client_secret, invalid ports, invalid redirect URIs and unknown keys", () => {
+  test("rejects clientSecret, client_secret, invalid clientId, invalid ports, invalid redirect URIs and unknown keys", () => {
     const cases: readonly [Record<string, unknown>, RegExp][] = [
       [{ oauth: { redirectUri: REDIRECT, clientSecret: "secret" } }, /clientSecret/],
       [{ oauth: { redirectUri: REDIRECT, client_secret: "" } }, /client_secret/],
+      [{ oauth: { redirectUri: REDIRECT, clientId: "" } }, /clientId/],
+      [{ oauth: { redirectUri: REDIRECT, clientId: "http://app.example/oauth/client.json" } }, /https/],
+      [{ oauth: { redirectUri: REDIRECT, clientId: `${CLIENT_ID}?a=1` } }, /query/],
       [{ oauth: { callbackPort: 0 } }, /callbackPort/],
       [{ oauth: { callbackPort: 65_536 } }, /callbackPort/],
       [{ oauth: { callbackPort: 1455.5 } }, /callbackPort/],
