@@ -15,8 +15,8 @@ export const NOTION_MCP_URL = "https://mcp.notion.com/mcp"
 const OAUTH_SCOPE = "default"
 
 /**
- * The remote MCP server config. Notion uses dynamic client registration (DCR), so `client_id` and `client_secret` are
- * never forwarded. `redirect_uri` and legacy `callback_port` are included only when configured.
+ * The remote MCP server config. `client_id`, `redirect_uri` and legacy `callback_port` are included only when
+ * configured; `client_secret` is never forwarded.
  */
 export function serverConfig(oauth?: NotionOAuthConfig): Mcp.ServerConfig {
   return {
@@ -24,6 +24,7 @@ export function serverConfig(oauth?: NotionOAuthConfig): Mcp.ServerConfig {
     url: NOTION_MCP_URL,
     oauth: {
       scope: OAUTH_SCOPE,
+      ...(oauth?.client_id === undefined ? {} : { client_id: oauth.client_id }),
       ...(oauth?.redirect_uri === undefined ? {} : { redirect_uri: oauth.redirect_uri }),
       ...(oauth?.callback_port === undefined ? {} : { callback_port: oauth.callback_port }),
     },
