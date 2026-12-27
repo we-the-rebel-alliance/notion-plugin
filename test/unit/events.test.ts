@@ -199,6 +199,311 @@ describe("events_list", () => {
     expect(second.gap?.reason).toBe("window-truncated")
     expect(second.events).toHaveLength(50)
   })
+
+  test("resumes past 30 search batches without dropping older pages or emitting a truncation gap", async () => {
+    const startMs = Date.parse("2026-01-01T10:00:00.000Z")
+    const dayMs = 24 * 3_600_000
+    const allPages: Edited[] = []
+    for (let day = 0; day < 40; day++) {
+      for (let item = 0; item < 30; item++) {
+        allPages.push({
+          id: `p-d${String(day).padStart(2, "0")}-${String(item).padStart(2, "0")}`,
+          t: startMs + day * dayMs + item * 60_000,
+          type: "page",
+          title: `Day ${day} item ${item}`,
+          url: null,
+        })
+      }
+    }
+    const descending = [...allPages].sort((a, b) => b.t - a.t || (a.id > b.id ? -1 : 1))
+    const read = {
+      async search(request: SearchRequest): Promise<Searched> {
+        if (request.filters.created_by_user_ids !== undefined) {
+          const subset = descending.slice(-10)
+          const range = request.filters.last_edited_date_range
+          const filtered = subset.filter((item) => {
+            const d = new Date(item.t).toISOString().slice(0, 10)
+            return (range?.start_date === undefined || d >= range.start_date) && (range?.end_date === undefined || d <= range.end_date)
+          })
+          return { items: filtered.slice(0, 50), count: Math.min(filtered.length, 50) }
+        }
+        const range = request.filters.last_edited_date_range
+        const filtered = descending.filter((item) => {
+          const d = new Date(item.t).toISOString().slice(0, 10)
+          return (range?.start_date === undefined || d >= range.start_date) && (range?.end_date === undefined || d <= range.end_date)
+        })
+        const slice = filtered.slice(0, 50)
+        return { items: slice, count: slice.length }
+      },
+    }
+    const identity = { owner: { id: "notion:u-ana", label: "Ana Silva" } }
+    const now = Date.parse("2026-02-15T12:00:00.000Z")
+    const collected: string[] = []
+    let cursor: string | undefined
+    let more = true
+    let calls = 0
+    let firstSawPause = false
+    while (more && calls < 40) {
+      calls += 1
+      const page = await listEvents(
+        read,
+        "work",
+        identity,
+        cursor === undefined ? { since: Date.parse("2026-01-01T00:00:00.000Z"), limit: 500 } : { cursor, limit: 500 },
+        now,
+      )
+      expect(page.gap).toBeUndefined()
+      if (calls === 1) {
+        firstSawPause = page.events.length === 0 && page.more === true
+      }
+      collected.push(...page.events.map((event) => String(event.ids?.page_id ?? "")))
+      cursor = page.cursor
+      more = page.more
+    }
+    expect(firstSawPause).toBe(true)
+    expect(more).toBe(false)
+    expect(collected).toHaveLength(allPages.length)
+    expect(new Set(collected).size).toBe(allPages.length)
+    expect(collected).toEqual(allPages.map((page) => page.id))
+  })
+
+  test("pauses instead of silently returning done when MAX_SEARCHES expires mid-day-probe", async () => {
+    const dayMs = 24 * 3_600_000
+    const allPages: Edited[] = []
+    // 28 days (2026-01-03..30) x 49 afternoon edits starting at 12:00Z.
+    const jan3 = Date.parse("2026-01-03T12:00:00.000Z")
+    for (let day = 0; day < 28; day++) {
+      for (let item = 0; item < 49; item++) {
+        allPages.push({
+          id: `d${day}-j${item}`,
+          t: jan3 + day * dayMs + item * 60_000,
+          type: "page",
+          title: `D${day} ${item}`,
+          url: null,
+        })
+      }
+    }
+    // Day 2026-01-02 holds 52 edits (> SEARCH_PAGE = 50), so missed-0 and missed-1 fall past the API's whole-day cap.
+    for (let item = 0; item < 50; item++) {
+      allPages.push({
+        id: `missed-${item}`,
+        t: Date.parse("2026-01-02T00:00:00.000Z") + item * 60_000,
+        type: "page",
+        title: `Missed ${item}`,
+        url: null,
+      })
+    }
+    allPages.push({ id: "anchor", t: Date.parse("2026-01-02T01:00:00.000Z"), type: "page", title: "Anchor", url: null })
+    allPages.push({ id: "top-jan2", t: Date.parse("2026-01-02T12:00:00.000Z"), type: "page", title: "Top Jan 2", url: null })
+    allPages.push({ id: "old-1", t: Date.parse("2026-01-01T00:01:00.000Z"), type: "page", title: "Old 1", url: null })
+
+    const descending = [...allPages].sort((a, b) => b.t - a.t || (a.id > b.id ? -1 : 1))
+    const read = {
+      async search(request: SearchRequest): Promise<Searched> {
+        const range = request.filters.last_edited_date_range
+        const filtered = descending.filter((item) => {
+          const d = new Date(item.t).toISOString().slice(0, 10)
+          return (range?.start_date === undefined || d >= range.start_date) && (range?.end_date === undefined || d <= range.end_date)
+        })
+        const slice = filtered.slice(0, 50)
+        return { items: slice, count: slice.length }
+      },
+    }
+    const identity = { owner: { id: "notion:u-ana", label: "Ana Silva" } }
+    const now = Date.parse("2026-02-01T12:00:00.000Z")
+    const collected = new Set<string>()
+    const gaps: { reason: string; since: string }[] = []
+    let cursor: string | undefined
+    let more = true
+    let calls = 0
+    let firstPaused = false
+    while (more && calls < 40) {
+      calls += 1
+      const page = await listEvents(
+        read,
+        "work",
+        identity,
+        cursor === undefined ? { since: Date.parse("2026-01-01T00:00:00.000Z"), limit: 500 } : { cursor, limit: 500 },
+        now,
+      )
+      if (calls === 1) firstPaused = page.events.length === 0 && page.more === true && page.gap === undefined
+      if (page.gap !== undefined) gaps.push(page.gap)
+      for (const event of page.events) collected.add(String(event.ids?.page_id ?? ""))
+      cursor = page.cursor
+      more = page.more
+    }
+    // Call 1 pauses cleanly at missed-2 rather than returning done() from the earlier UTC-12 date probe.
+    expect(firstPaused).toBe(true)
+    expect(more).toBe(false)
+    // On resume, the genuine whole-day 50-item cap on 2026-01-02 is reported explicitly as a gap, never silently hidden.
+    expect(gaps).toContainEqual({ reason: "window-truncated", since: "2026-01-01T00:01:00.000Z" })
+    expect(collected.has("old-1")).toBe(true)
+    expect(collected.has("missed-2")).toBe(true)
+    expect(collected.has("anchor")).toBe(true)
+    expect(collected.has("top-jan2")).toBe(true)
+  })
+
+  test("surfaces retryAfterSec capped at 86400 on RATE_LIMITED when no progress can be made", async () => {
+    const read = {
+      async search(): Promise<Searched> {
+        throw { code: "RATE_LIMITED", retryAfterSec: 42 }
+      },
+    }
+    const identity = { owner: { id: "notion:u-ana", label: "Ana Silva" } }
+    await expect(listEvents(read, "work", identity, { since: Date.parse("2026-11-15"), limit: 100 }, NOW)).rejects.toSatisfy((error: unknown) => {
+      const refusal = refusalOf(error)
+      return refusal?.code === "RATE_LIMITED" && (error as { retryAfterSec?: number }).retryAfterSec === 42 && refusal.next.includes("42 seconds")
+    })
+
+    const hugeRead = {
+      async search(): Promise<Searched> {
+        throw { code: "RATE_LIMITED", retryAfterSec: 999_999 }
+      },
+    }
+    await expect(listEvents(hugeRead, "work", identity, { since: Date.parse("2026-11-15"), limit: 100 }, NOW)).rejects.toSatisfy(
+      (error: unknown) => (error as { retryAfterSec?: number }).retryAfterSec === 86_400,
+    )
+  })
+
+  test("preserves backward progress when rate-limited mid-walk on a resumed segment", async () => {
+    const startMs = Date.parse("2026-01-01T10:00:00.000Z")
+    const dayMs = 24 * 3_600_000
+    const allPages: Edited[] = []
+    for (let day = 0; day < 6; day++) {
+      for (let item = 0; item < 25; item++) {
+        allPages.push({
+          id: `p-res-${day}-${String(item).padStart(2, "0")}`,
+          t: startMs + day * dayMs + item * 60_000,
+          type: "page",
+          title: `Res ${day} ${item}`,
+          url: null,
+        })
+      }
+    }
+    const descending = [...allPages].sort((a, b) => b.t - a.t || (a.id > b.id ? -1 : 1))
+    let mode: "cut-first" | "cut-resumed" | "ok" = "cut-first"
+    let searches = 0
+    const searchFrom = (request: SearchRequest): Searched => {
+      const range = request.filters.last_edited_date_range
+      const filtered = descending.filter((item) => {
+        const d = new Date(item.t).toISOString().slice(0, 10)
+        return (range?.start_date === undefined || d >= range.start_date) && (range?.end_date === undefined || d <= range.end_date)
+      })
+      const slice = filtered.slice(0, 50)
+      return { items: slice, count: slice.length }
+    }
+    const read = {
+      async search(request: SearchRequest): Promise<Searched> {
+        searches += 1
+        if (mode === "cut-first" && searches >= 2) throw { code: "RATE_LIMITED", retryAfterSec: 10 }
+        if (mode === "cut-resumed" && searches >= 3) throw { code: "RATE_LIMITED", retryAfterSec: 10 }
+        return searchFrom(request)
+      },
+    }
+    const identity = { owner: { id: "notion:u-ana", label: "Ana Silva" } }
+    const now = Date.parse("2026-01-12T12:00:00.000Z")
+
+    // First call pauses at T1 (ceil is now defined).
+    const first = await listEvents(read, "work", identity, { since: Date.parse("2026-01-01T00:00:00.000Z"), limit: 100 }, now)
+    expect(first.events).toEqual([])
+    expect(first.more).toBe(true)
+    const firstCeil = (JSON.parse(Buffer.from(first.cursor, "base64url").toString("utf8")) as { h: number[] }).h[0]!
+
+    // Resumed call makes backward progress to T2 < T1 in edited walk, then hits 429; created walk must not overwrite T2 with T1.
+    mode = "cut-resumed"
+    searches = 0
+    const resumedCut = await listEvents(read, "work", identity, { cursor: first.cursor, limit: 100 }, now)
+    expect(resumedCut.events).toEqual([])
+    expect(resumedCut.more).toBe(true)
+    const secondCeil = (JSON.parse(Buffer.from(resumedCut.cursor, "base64url").toString("utf8")) as { h: number[] }).h[0]!
+    expect(secondCeil).toBeLessThan(firstCeil)
+
+    // Once recovered, collect every page once, oldest first.
+    mode = "ok"
+    const collected: string[] = []
+    let cursor = resumedCut.cursor
+    let more = true
+    let calls = 0
+    while (more && calls < 10) {
+      calls += 1
+      const page = await listEvents(read, "work", identity, { cursor, limit: 100 }, now)
+      expect(page.gap).toBeUndefined()
+      collected.push(...page.events.map((event) => String(event.ids?.page_id ?? "")))
+      cursor = page.cursor
+      more = page.more
+    }
+    expect(more).toBe(false)
+    expect(collected).toEqual(allPages.map((page) => page.id))
+  })
+
+  test("keeps progress on a mid-page 429 cut without re-emitting newer pages, and finishes cleanly once recovered", async () => {
+    const startMs = Date.parse("2026-01-01T10:00:00.000Z")
+    const dayMs = 24 * 3_600_000
+    const allPages: Edited[] = []
+    for (let day = 0; day < 4; day++) {
+      for (let item = 0; item < 25; item++) {
+        allPages.push({
+          id: `p-rl-${day}-${String(item).padStart(2, "0")}`,
+          t: startMs + day * dayMs + item * 60_000,
+          type: "page",
+          title: `RL ${day} ${item}`,
+          url: null,
+        })
+      }
+    }
+    const descending = [...allPages].sort((a, b) => b.t - a.t || (a.id > b.id ? -1 : 1))
+    let limited = true
+    let failOnSearch = 2
+    let searchCount = 0
+    const read = {
+      async search(request: SearchRequest): Promise<Searched> {
+        searchCount += 1
+        if (limited && searchCount >= failOnSearch) {
+          throw { code: "RATE_LIMITED", retryAfterSec: 17 }
+        }
+        const range = request.filters.last_edited_date_range
+        const filtered = descending.filter((item) => {
+          const d = new Date(item.t).toISOString().slice(0, 10)
+          return (range?.start_date === undefined || d >= range.start_date) && (range?.end_date === undefined || d <= range.end_date)
+        })
+        const slice = filtered.slice(0, 50)
+        return { items: slice, count: slice.length }
+      },
+    }
+    const identity = { owner: { id: "notion:u-ana", label: "Ana Silva" } }
+    const now = Date.parse("2026-01-10T12:00:00.000Z")
+
+    const cutPage = await listEvents(read, "work", identity, { since: Date.parse("2026-01-01T00:00:00.000Z"), limit: 100 }, now)
+    expect(cutPage.events).toEqual([])
+    expect(cutPage.more).toBe(true)
+
+    // Still rate-limited on immediate retry: fails immediately with retryAfterSec and zero duplicates.
+    searchCount = 0
+    failOnSearch = 1
+    await expect(listEvents(read, "work", identity, { cursor: cutPage.cursor, limit: 100 }, now)).rejects.toSatisfy((error: unknown) => {
+      const refusal = refusalOf(error)
+      return refusal?.code === "RATE_LIMITED" && (error as { retryAfterSec?: number }).retryAfterSec === 17
+    })
+
+    // Once Notion recovers, resume from the saved cursor and collect every page once, oldest first.
+    limited = false
+    const collected: string[] = []
+    let cursor = cutPage.cursor
+    let more = true
+    let calls = 0
+    while (more && calls < 10) {
+      calls += 1
+      const page = await listEvents(read, "work", identity, { cursor, limit: 100 }, now)
+      expect(page.gap).toBeUndefined()
+      collected.push(...page.events.map((event) => String(event.ids?.page_id ?? "")))
+      cursor = page.cursor
+      more = page.more
+    }
+    expect(more).toBe(false)
+    expect(collected).toHaveLength(allPages.length)
+    expect(new Set(collected).size).toBe(allPages.length)
+    expect(collected).toEqual(allPages.map((page) => page.id))
+  })
 })
 
 describe("cursor identity instance binding", () => {
@@ -284,5 +589,48 @@ describe("cursor identity instance binding", () => {
     expect(searches).toBe(searchesBefore)
     const again = await listEvents(read, "work", one, { cursor: first.cursor, limit: 100 }, NOW)
     expect(again.events).toEqual([])
+  })
+
+  test("keeps strict revision matching across restarts so higher pre-restart revisions are not accepted after restart or clears", async () => {
+    const fake0 = createFakeTools({ workspaces: WORKSPACES })
+    const provider0 = createProvider({ tool: fake0.tool, mcp: fake0.mcp, owned: () => true })
+    const handler0 = eventsHandler(provider0, identities(), () => NOW)
+    const rev0 = (await handler0.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))) as { cursor: string; events: unknown[] }
+    expect(rev0.events.length).toBeGreaterThan(0)
+
+    // Clean restart at the same revision (0) and same (account, issuer, subject) resumes normally.
+    const fakeSame = createFakeTools({ workspaces: WORKSPACES })
+    const providerSame = createProvider({ tool: fakeSame.tool, mcp: fakeSame.mcp, owned: () => true })
+    const handlerSame = eventsHandler(providerSame, identities(), () => NOW)
+    const resumed = (await handlerSame.run({ source: "pages", cursor: rev0.cursor }, methodCall("work"))) as { events: unknown[]; more: boolean }
+    expect(resumed.events).toEqual([])
+    expect(resumed.more).toBe(false)
+
+    // A cursor issued at a higher revision (rev: 2) is strictly refused after a restart where revision resets to 0.
+    const fake1 = createFakeTools({ workspaces: WORKSPACES })
+    const provider1 = createProvider({ tool: fake1.tool, mcp: fake1.mcp, owned: () => true })
+    const cache1 = identities()
+    cache1.clear("work")
+    cache1.clear("work")
+    expect(cache1.revision("work")).toBe(2)
+    const handler1 = eventsHandler(provider1, cache1, () => NOW)
+    const rev2 = (await handler1.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))) as { cursor: string }
+
+    const fake2 = createFakeTools({ workspaces: WORKSPACES })
+    const provider2 = createProvider({ tool: fake2.tool, mcp: fake2.mcp, owned: () => true })
+    const cache2 = identities()
+    expect(cache2.revision("work")).toBe(0)
+    const handler2 = eventsHandler(provider2, cache2, () => NOW)
+    await expect(handler2.run({ source: "pages", cursor: rev2.cursor }, methodCall("work"))).rejects.toSatisfy(
+      (error: unknown) => codeOf(error) === "CURSOR_INVALID",
+    )
+    expect(fake2.calls).toEqual([])
+
+    // Even after one clear (revision: 1), rev: 2 is still strictly refused before any provider call.
+    cache2.clear("work")
+    await expect(handler2.run({ source: "pages", cursor: rev2.cursor }, methodCall("work"))).rejects.toSatisfy(
+      (error: unknown) => codeOf(error) === "CURSOR_INVALID",
+    )
+    expect(fake2.calls).toEqual([])
   })
 })

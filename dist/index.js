@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/notion-plugin 0.0.0-beta.3. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/notion-plugin 0.0.0-beta.4. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -28901,15 +28901,206 @@ var planMissing = () => failure4(
   "Use this source with a Business or Enterprise workspace; notion-get-tool-access names what this workspace's plan restricts."
 );
 var unreadable = (what) => failure4("UNAVAILABLE", `Notion's notion-search ${what}`, "Call events_list again with the same cursor; if it keeps failing, run /notion status.");
-function upstreamFailed(tool, reason, mode = "read") {
-  const limited = /rate[_ ]limited/i.test(reason);
-  const seconds = Number(/retry_after_seconds\D{0,4}(\d{1,5})/i.exec(reason)?.[1]);
+var MAX_REASON_SCAN = 4096;
+var MAX_RETRY_AFTER_SEC = 86400;
+var STRICT_DIGITS = /^\d+$/;
+var RATE_LIMIT_REASON = /rate[_ -]?limit|too many requests|\bhttp(?:\/\d(?:\.\d)?)?\s+429\b|(?:^|[{,;\s"'])(?:status(?:[_ -]?code)?|code|error)["']?\s*[:=]\s*["']?429\b|^(?:status|error)\s+429\b|\b429\s+(?:too\s+many\s+requests|retry[_ -]?after)\b|^429$/i;
+var RETRY_AFTER_KEY = /\b(?:retry[_ -]?after(?:[_ -]?seconds?|[_ -]?sec)?|retryAfter(?:Sec)?)/gi;
+var WEEKDAY_PREFIX = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/i;
+var RETRY_AFTER_DURATION = /^(\d+)(?:\s*(ms|msec|msecs|millisecond|milliseconds|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours))?$/i;
+var HTTP_DATE = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+(\d{2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{4})\s+(\d{2}):(\d{2}):(\d{2})\s+GMT$/i;
+var ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/i;
+var MONTHS = {
+  jan: 0,
+  feb: 1,
+  mar: 2,
+  apr: 3,
+  may: 4,
+  jun: 5,
+  jul: 6,
+  aug: 7,
+  sep: 8,
+  oct: 9,
+  nov: 10,
+  dec: 11
+};
+var clampRetryAfter = (seconds) => {
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return void 0;
+  return Math.min(seconds, MAX_RETRY_AFTER_SEC);
+};
+function parseHttpDate(value, now) {
+  const match = HTTP_DATE.exec(value);
+  if (match === null) return void 0;
+  const day = Number(match[1]);
+  const month = MONTHS[match[2].toLowerCase()];
+  const year = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (month === void 0 || hour > 23 || minute > 59 || second > 59 || day < 1 || day > 31) return void 0;
+  const target = Date.UTC(year, month, day, hour, minute, second);
+  const check2 = new Date(target);
+  if (check2.getUTCFullYear() !== year || check2.getUTCMonth() !== month || check2.getUTCDate() !== day || check2.getUTCHours() !== hour || check2.getUTCMinutes() !== minute || check2.getUTCSeconds() !== second) {
+    return void 0;
+  }
+  return clampRetryAfter(Math.ceil((target - now) / 1e3));
+}
+function parseIsoDateTime(value, now) {
+  const match = ISO_DATE_TIME.exec(value);
+  if (match === null) return void 0;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const zone = match[7];
+  if (month < 0 || month > 11 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return void 0;
+  const check2 = new Date(Date.UTC(year, month, day, hour, minute, second));
+  if (check2.getUTCFullYear() !== year || check2.getUTCMonth() !== month || check2.getUTCDate() !== day) return void 0;
+  if (zone !== "Z" && zone !== "z") {
+    const offsetHour = Number(zone.slice(1, 3));
+    const offsetMinute = Number(zone.slice(4, 6));
+    if (offsetHour > 23 || offsetMinute > 59) return void 0;
+  }
+  const target = Date.parse(value);
+  if (Number.isNaN(target)) return void 0;
+  return clampRetryAfter(Math.ceil((target - now) / 1e3));
+}
+function readRetryAfterValue(text4, start) {
+  let index = start;
+  if (text4[index] === '"' || text4[index] === "'") index += 1;
+  const wsStart = index;
+  while (index < text4.length && (text4[index] === " " || text4[index] === "	")) index += 1;
+  const hasWhitespace = index > wsStart;
+  const delimiter = text4[index];
+  if (delimiter === ":" || delimiter === "=") {
+    index += 1;
+    while (index < text4.length && (text4[index] === " " || text4[index] === "	")) index += 1;
+  } else if (!hasWhitespace) {
+    return void 0;
+  }
+  const quoted = text4[index] === '"' || text4[index] === "'" ? text4[index] : void 0;
+  if (quoted !== void 0) index += 1;
+  const valueStart = index;
+  let sawDateComma = false;
+  while (index < text4.length) {
+    const ch = text4[index];
+    if (quoted !== void 0) {
+      if (ch === quoted) break;
+    } else if (ch === ",") {
+      if (!sawDateComma && WEEKDAY_PREFIX.test(text4.slice(valueStart, index))) {
+        sawDateComma = true;
+        index += 1;
+        continue;
+      }
+      break;
+    } else if (ch === ";" || ch === "}" || ch === "]" || ch === "\r" || ch === "\n" || ch === '"' || ch === "'") {
+      break;
+    }
+    index += 1;
+  }
+  const nextIndex = quoted !== void 0 && text4[index] === quoted ? index + 1 : index;
+  let value = text4.slice(valueStart, index).trim();
+  if (value.endsWith(".") && !value.endsWith("..")) value = value.slice(0, -1).trim();
+  return value.length === 0 ? void 0 : { value, nextIndex };
+}
+function retryAfterFromReason(reason, now = Date.now()) {
+  const bounded2 = reason.slice(0, MAX_REASON_SCAN);
+  RETRY_AFTER_KEY.lastIndex = 0;
+  for (let match = RETRY_AFTER_KEY.exec(bounded2); match !== null; match = RETRY_AFTER_KEY.exec(bounded2)) {
+    const extracted = readRetryAfterValue(bounded2, match.index + match[0].length);
+    if (extracted === void 0) continue;
+    if (extracted.nextIndex > RETRY_AFTER_KEY.lastIndex) RETRY_AFTER_KEY.lastIndex = extracted.nextIndex;
+    const { value } = extracted;
+    const httpDate = parseHttpDate(value, now);
+    if (httpDate !== void 0) return httpDate;
+    if (HTTP_DATE.test(value)) continue;
+    const isoDate = parseIsoDateTime(value, now);
+    if (isoDate !== void 0) return isoDate;
+    if (ISO_DATE_TIME.test(value)) continue;
+    const duration3 = RETRY_AFTER_DURATION.exec(value);
+    if (duration3 === null) continue;
+    const raw = Number(duration3[1]);
+    if (!Number.isSafeInteger(raw) || raw <= 0) continue;
+    const unit = duration3[2]?.toLowerCase();
+    if (unit === void 0 || unit === "s" || unit === "sec" || unit === "secs" || unit === "second" || unit === "seconds") {
+      return clampRetryAfter(raw);
+    }
+    if (unit === "ms" || unit === "msec" || unit === "msecs" || unit === "millisecond" || unit === "milliseconds") {
+      return clampRetryAfter(Math.ceil(raw / 1e3));
+    }
+    if (unit === "m" || unit === "min" || unit === "mins" || unit === "minute" || unit === "minutes") {
+      return raw >= MAX_RETRY_AFTER_SEC / 60 ? MAX_RETRY_AFTER_SEC : clampRetryAfter(raw * 60);
+    }
+    if (unit === "h" || unit === "hr" || unit === "hrs" || unit === "hour" || unit === "hours") {
+      return raw >= MAX_RETRY_AFTER_SEC / 3600 ? MAX_RETRY_AFTER_SEC : clampRetryAfter(raw * 3600);
+    }
+  }
+  return void 0;
+}
+function retryAfterFromError(error2) {
+  if (!record3(error2)) return void 0;
+  for (const key of ["retryAfterSec", "retryAfter", "retry_after_seconds"]) {
+    const raw = error2[key];
+    if (typeof raw === "number") {
+      const clamped = clampRetryAfter(raw);
+      if (clamped !== void 0) return clamped;
+    } else if (typeof raw === "string" && STRICT_DIGITS.test(raw)) {
+      const clamped = clampRetryAfter(Number(raw));
+      if (clamped !== void 0) return clamped;
+    }
+  }
+  return void 0;
+}
+function safeJsonText(value) {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return void 0;
+  }
+}
+function errorResultText(result) {
+  if (!record3(result)) return "";
+  const parts = [];
+  let length = 0;
+  const push = (text4) => {
+    if (length >= MAX_REASON_SCAN || text4.length === 0) return;
+    const separator = parts.length > 0 ? 1 : 0;
+    const remaining = MAX_REASON_SCAN - length - separator;
+    if (remaining <= 0) return;
+    const slice = text4.slice(0, remaining);
+    parts.push(slice);
+    length += separator + slice.length;
+  };
+  if (typeof result["output"] === "string") push(result["output"]);
+  else if (record3(result["output"])) {
+    const text4 = safeJsonText(result["output"]);
+    if (text4 !== void 0) push(text4);
+  }
+  if (record3(result["structuredContent"])) {
+    const text4 = safeJsonText(result["structuredContent"]);
+    if (text4 !== void 0) push(text4);
+  }
+  if (typeof result["content"] === "string") push(result["content"]);
+  else if (Array.isArray(result["content"])) {
+    for (const part of result["content"]) {
+      if (record3(part) && part["type"] === "text" && typeof part["text"] === "string") push(part["text"]);
+      if (length >= MAX_REASON_SCAN) break;
+    }
+  }
+  return parts.join(" ").slice(0, MAX_REASON_SCAN);
+}
+function upstreamFailed(tool, reason, mode = "read", explicitRetryAfterSec) {
+  const limited = RATE_LIMIT_REASON.test(reason.slice(0, MAX_REASON_SCAN)) || explicitRetryAfterSec !== void 0;
   if (limited) {
+    const retryAfterSec = explicitRetryAfterSec ?? retryAfterFromReason(reason);
+    const wait = retryAfterSec !== void 0 ? `Wait ${retryAfterSec} seconds` : "Wait";
     return failure4(
       "RATE_LIMITED",
       `Notion's ${tool} answered rate_limited`,
-      mode === "write" ? "Wait, then check in Notion whether the change was applied before planning another change; do not repeat the write automatically." : "Wait, then call it again with the same input; make fewer calls at once.",
-      Number.isSafeInteger(seconds) && seconds > 0 ? seconds : void 0
+      mode === "write" ? `${wait}, then check in Notion whether the change was applied before planning another change; do not repeat the write automatically.` : `${wait}, then call it again with the same input; make fewer calls at once.`,
+      retryAfterSec
     );
   }
   if (mode === "write") {
@@ -29049,6 +29240,10 @@ function createProvider(options) {
         const release = options.allowance?.dispatch(innerId, name);
         try {
           const result = await entry.execute(input, { ...call, id: innerId });
+          if (record3(result) && result["isError"] === true) {
+            const text4 = errorResultText(result).slice(0, MAX_REASON_SCAN);
+            if (RATE_LIMIT_REASON.test(text4)) throw upstreamFailed(tool, text4, mode);
+          }
           const answer = answerOf(result);
           if (mode === "write" && answer === void 0) {
             throw upstreamFailed(tool, "returned an empty, error or unreadable result", "write");
@@ -29057,7 +29252,13 @@ function createProvider(options) {
         } catch (error2) {
           if (!options.owned(alias)) throw serverConflict();
           if (permission(error2)) throw failure4("PERMISSION_DENIED", `The ${alias} account may not read ${tool}`, "Ask the person to allow this account's Notion tool, then call the method again.");
-          if (upstream(error2)) throw upstreamFailed(tool, error2.message, mode);
+          if (upstream(error2)) {
+            const status = record3(error2) ? error2["status"] : void 0;
+            const retryAfter = retryAfterFromError(error2);
+            const bounded2 = error2.message.slice(0, MAX_REASON_SCAN);
+            const message2 = status === 429 && !RATE_LIMIT_REASON.test(bounded2) ? `HTTP 429 ${bounded2}` : error2.message;
+            throw upstreamFailed(tool, message2, mode, retryAfter);
+          }
           throw error2;
         } finally {
           release?.();
@@ -31369,6 +31570,8 @@ var FIRST_RUN_HOURS2 = 24;
 var SETTLE_MS = 10 * 6e4;
 var SEARCH_PAGE = 50;
 var MAX_SEARCHES = 30;
+var MAX_CURSOR_LENGTH2 = 1024;
+var MAX_CHECKPOINTS = 16;
 var MINUTE = 6e4;
 var HOUR = 36e5;
 var BEHIND_UTC = 12 * HOUR;
@@ -31397,7 +31600,17 @@ var cursorInvalid = () => new RegisterError(
     "Pass a cursor from a previous result for the same account, or start again with since."
   )
 );
-var rateLimitedFailure = () => new RegisterError(refusal("RATE_LIMITED", "Notion's notion-search is rate-limited", "Wait, then call events_list again with the same cursor."));
+var MAX_RETRY_AFTER_SEC2 = 86400;
+var retryAfterOf = (error2) => {
+  const raw = error2?.retryAfterSec;
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? Math.min(raw, MAX_RETRY_AFTER_SEC2) : void 0;
+};
+var rateLimitedFailure = (retryAfterSec) => {
+  const wait = retryAfterSec !== void 0 ? `Wait ${retryAfterSec} seconds` : "Wait";
+  const error2 = new RegisterError(refusal("RATE_LIMITED", "Notion's notion-search is rate-limited", `${wait}, then call events_list again with the same cursor.`));
+  if (retryAfterSec !== void 0) error2.retryAfterSec = retryAfterSec;
+  return error2;
+};
 var anyBetween = (listed, from, to) => listed.some((edited) => edited.t > from && edited.t <= to);
 var compare = (a, b) => a.t - b.t || (a.i < b.i ? -1 : a.i > b.i ? 1 : 0);
 var rateLimited = (error2) => error2?.code === "RATE_LIMITED";
@@ -31410,31 +31623,43 @@ function joined(holes) {
   }
   return out;
 }
-async function walkOwn(read, after) {
+async function walkOwn(read, after, ceil) {
   const limit = { limited: false };
   const seen = /* @__PURE__ */ new Map();
   const holes = [];
   let cut6 = false;
   let malformed2 = 0;
+  let pausedAt;
   for (const by of AUTHORS) {
-    const found = await walk(read, after, by, limit);
+    if (limit.limited) break;
+    const found = await walk(read, after, by, limit, ceil);
     for (const item2 of found.seen.values()) if ((seen.get(item2.id)?.t ?? Number.NEGATIVE_INFINITY) < item2.t) seen.set(item2.id, item2);
     holes.push(...found.holes);
     malformed2 += found.malformed;
     cut6 ||= found.cut === true || limit.limited;
+    if (found.pausedAt !== void 0) pausedAt = pausedAt === void 0 ? found.pausedAt : Math.max(pausedAt, found.pausedAt);
   }
-  return { seen, holes: joined(holes), malformed: malformed2, ...cut6 ? { cut: cut6 } : {}, ...limit.refusal === void 0 ? {} : { refusal: limit.refusal } };
+  return {
+    seen,
+    holes: joined(holes),
+    malformed: malformed2,
+    ...cut6 ? { cut: cut6 } : {},
+    ...pausedAt === void 0 ? {} : { pausedAt },
+    ...limit.refusal === void 0 ? {} : { refusal: limit.refusal }
+  };
 }
 var DAY2 = 24 * HOUR;
 var dateOf = (time3) => new Date(time3).toISOString().slice(0, 10);
 var shiftDate = (date5, days) => dateOf(Date.parse(`${date5}T00:00:00Z`) + days * DAY2);
-async function walk(read, after, by, limit) {
+async function walk(read, after, by, limit, ceil) {
   const seen = /* @__PURE__ */ new Map();
   const holes = [];
   let malformed2 = 0;
   const start = dateOf(after.t - BEHIND_UTC);
   let [low, high] = [-BEHIND_UTC, AHEAD_OF_UTC];
   let searches = 0;
+  let above;
+  let progressed = false;
   const search = async (end) => {
     if (limit.limited) throw limit.refusal ?? rateLimitedFailure();
     searches += 1;
@@ -31450,6 +31675,7 @@ async function walk(read, after, by, limit) {
     };
     try {
       const answer = await read.search(request);
+      progressed = true;
       malformed2 += answer.malformed ?? 0;
       for (const item2 of answer.items) if ((seen.get(item2.id)?.t ?? Number.NEGATIVE_INFINITY) < item2.t) seen.set(item2.id, item2);
       return answer;
@@ -31464,13 +31690,20 @@ async function walk(read, after, by, limit) {
   const oldest = (answer) => answer.items.length > 0 ? answer.items[answer.items.length - 1].t : Number.POSITIVE_INFINITY;
   const done = () => ({ seen, holes, malformed: malformed2 });
   try {
-    let answer = await search();
-    if (answer.count < SEARCH_PAGE || oldest(answer) < after.t) return done();
-    let above = oldest(answer);
+    if (ceil === void 0) {
+      const first = await search();
+      if (first.count < SEARCH_PAGE || oldest(first) < after.t) return done();
+      above = oldest(first);
+    } else {
+      above = ceil;
+    }
     while (searches < MAX_SEARCHES) {
       if (low > high) [low, high] = [-BEHIND_UTC, AHEAD_OF_UTC];
       let day;
-      for (let date5 = dateOf(above + low); date5 <= dateOf(above + high) && searches < MAX_SEARCHES; date5 = shiftDate(date5, 1)) {
+      let answer;
+      const upperDate = dateOf(above + high);
+      let reachedUpperBound = false;
+      for (let date5 = dateOf(above + low); date5 <= upperDate && searches < MAX_SEARCHES; date5 = shiftDate(date5, 1)) {
         answer = await search(date5);
         if (answer.items.some((item2) => item2.t >= above)) {
           day = date5;
@@ -31478,26 +31711,37 @@ async function walk(read, after, by, limit) {
           break;
         }
         low = Math.max(low, Date.parse(`${shiftDate(date5, 1)}T00:00:00Z`) - above);
+        if (date5 === upperDate) reachedUpperBound = true;
       }
-      if (day === void 0) break;
+      if (day === void 0 || answer === void 0) {
+        if (reachedUpperBound && answer !== void 0 && (answer.count < SEARCH_PAGE || oldest(answer) < after.t)) return done();
+        if (searches >= MAX_SEARCHES) return { ...done(), pausedAt: above };
+        if (reachedUpperBound && answer !== void 0 && oldest(answer) < above) {
+          above = oldest(answer);
+          continue;
+        }
+        break;
+      }
       if (answer.count < SEARCH_PAGE || oldest(answer) < after.t) return done();
       if (oldest(answer) < above) {
         above = oldest(answer);
         continue;
       }
       const before = shiftDate(day, -1);
-      if (before < start || searches >= MAX_SEARCHES) break;
+      if (before < start) break;
+      if (searches >= MAX_SEARCHES) return { ...done(), pausedAt: above };
       answer = await search(before);
       const newest = answer.items[0]?.t;
       holes.push({ lo: Math.max(after.t, newest ?? after.t), hi: above });
       if (answer.count < SEARCH_PAGE || oldest(answer) < after.t) return done();
       above = oldest(answer);
     }
+    if (searches >= MAX_SEARCHES) return { ...done(), pausedAt: above };
     holes.push({ lo: after.t, hi: above });
     return done();
   } catch (error2) {
     if (!rateLimited(error2)) throw error2;
-    return { ...done(), cut: true };
+    return { ...done(), cut: true, ...progressed && above !== void 0 ? { pausedAt: above } : {} };
   }
 }
 var bindingOf = (account, identity, revision) => ({
@@ -31534,7 +31778,26 @@ function positionOf(cursor, account, identity, revision) {
   if (state["a"] !== account || state["rev"] !== revision || state["iss"] !== expected.issuer || state["sub"] !== expected.subject || typeof t !== "number" || !Number.isSafeInteger(t) || typeof i !== "string" || i.length > EXTERNAL_ID_MAX) {
     throw cursorInvalid();
   }
-  return { t, i };
+  const rawCeilings = state["h"];
+  let ceilings = [];
+  if (rawCeilings !== void 0) {
+    if (!Array.isArray(rawCeilings) || rawCeilings.length === 0 || rawCeilings.length > MAX_CHECKPOINTS || !rawCeilings.every((value, idx) => typeof value === "number" && Number.isSafeInteger(value) && value > t && (idx === 0 || value > rawCeilings[idx - 1]))) {
+      throw cursorInvalid();
+    }
+    ceilings = [...rawCeilings];
+  }
+  return { position: { t, i }, ceilings };
+}
+function fitCeilings(base, afterT, list2) {
+  const kept = [...new Set(list2)].filter((value) => Number.isSafeInteger(value) && value > afterT).sort((a, b) => a - b);
+  while (kept.length > MAX_CHECKPOINTS) kept.splice(Math.floor(kept.length / 2), 1);
+  while (kept.length > 0) {
+    const encodedLength = Buffer.from(JSON.stringify({ v: 2, s: SOURCE4, b: "0000000000000000", ...base, h: kept }), "utf8").toString("base64url").length;
+    if (encodedLength <= MAX_CURSOR_LENGTH2) return kept;
+    if (kept.length <= 2) kept.pop();
+    else kept.splice(Math.floor(kept.length / 2), 1);
+  }
+  return [];
 }
 function toEvent(account, edited) {
   const at = new Date(edited.t).toISOString();
@@ -31554,25 +31817,62 @@ function toEvent(account, edited) {
   });
 }
 async function listEvents(read, account, identity, request, now, revision = 0) {
-  const after = request.cursor !== void 0 ? positionOf(request.cursor, account, identity, revision) : { t: startTime2(request, now), i: "" };
+  const decoded = request.cursor !== void 0 ? positionOf(request.cursor, account, identity, revision) : { position: { t: startTime2(request, now), i: "" }, ceilings: [] };
+  const after = decoded.position;
+  const ceilings = decoded.ceilings;
+  const ceil = ceilings[0];
   const end = Math.floor((now - SETTLE_MS) / MINUTE) * MINUTE - MINUTE;
+  const upper = ceil !== void 0 ? Math.min(end, ceil) : end;
   const asOf = new Date(now).toISOString();
   const pageIdentity = { source: SOURCE4, account, owner: identity.owner };
   const instance = identityInstance(identity);
-  const cursorAt = (position2) => encodeBoundCursor(bindingOf(account, identity, revision), {
-    a: account,
-    t: position2.t,
-    i: position2.i,
-    rev: revision,
-    iss: instance.issuer,
-    sub: instance.subject
-  });
+  const cursorAt = (position2, nextCeilings2 = [], prefit = false) => {
+    const base = {
+      a: account,
+      t: position2.t,
+      i: position2.i,
+      rev: revision,
+      iss: instance.issuer,
+      sub: instance.subject
+    };
+    const kept = prefit ? nextCeilings2 : fitCeilings(base, position2.t, nextCeilings2);
+    return encodeBoundCursor(bindingOf(account, identity, revision), kept.length === 0 ? base : { ...base, h: kept });
+  };
   if (after.t > end) return eventsListResult(pageIdentity, [], cursorAt(after), false, { plugin: PACKAGE, asOf });
-  const { seen, holes, cut: cut6, malformed: malformed2, refusal: refusal2 } = await walkOwn(read, after);
-  if (cut6 === true && seen.size === 0) throw refusal2 ?? rateLimitedFailure();
-  const lost = (t) => holes.some((hole) => t > hole.lo && t < hole.hi);
-  const listed = [...seen.values()].filter((edited) => edited.t <= end && !lost(edited.t) && compare({ t: edited.t, i: edited.id }, after) > 0).sort((a, b) => compare({ t: a.t, i: a.id }, { t: b.t, i: b.id }));
-  const ahead = holes.filter((hole) => hole.hi > after.t).sort((a, b) => a.lo - b.lo);
+  const { seen, holes, cut: cut6, malformed: malformed2, pausedAt, refusal: refusal2 } = await walkOwn(read, after, ceil);
+  const hasProgress = pausedAt !== void 0 && pausedAt > after.t && (ceil === void 0 || pausedAt < ceil);
+  const rateLimitedError = () => {
+    if (refusal2 !== void 0) {
+      const retryAfterSec = retryAfterOf(refusal2);
+      if (refusal2 instanceof Error && retryAfterSec !== void 0) return refusal2;
+      if (retryAfterSec !== void 0) return rateLimitedFailure(retryAfterSec);
+      if (refusal2 instanceof Error) return refusal2;
+    }
+    return rateLimitedFailure();
+  };
+  if (cut6 === true) {
+    if (hasProgress) {
+      const nextCeilings2 = fitCeilings(
+        { a: account, t: after.t, i: after.i, rev: revision, iss: instance.issuer, sub: instance.subject },
+        after.t,
+        [pausedAt, ...ceilings]
+      );
+      if (nextCeilings2.includes(pausedAt)) return eventsListResult(pageIdentity, [], cursorAt(after, nextCeilings2, true), true, { plugin: PACKAGE, asOf });
+    }
+    throw rateLimitedError();
+  }
+  if (pausedAt !== void 0 && hasProgress) {
+    const nextCeilings2 = fitCeilings(
+      { a: account, t: after.t, i: after.i, rev: revision, iss: instance.issuer, sub: instance.subject },
+      after.t,
+      [pausedAt, ...ceilings]
+    );
+    if (nextCeilings2.includes(pausedAt)) return eventsListResult(pageIdentity, [], cursorAt(after, nextCeilings2, true), true, { plugin: PACKAGE, asOf });
+  }
+  const allHoles = pausedAt !== void 0 && pausedAt > after.t ? joined([...holes, { lo: after.t, hi: pausedAt }]) : holes;
+  const lost = (t) => allHoles.some((hole) => t > hole.lo && t < hole.hi);
+  const listed = [...seen.values()].filter((edited) => edited.t <= upper && !lost(edited.t) && compare({ t: edited.t, i: edited.id }, after) > 0).sort((a, b) => compare({ t: a.t, i: a.id }, { t: b.t, i: b.id }));
+  const ahead = allHoles.filter((hole) => hole.hi > after.t && hole.lo < upper).sort((a, b) => a.lo - b.lo);
   let region = listed;
   let gap;
   let follows = false;
@@ -31599,10 +31899,13 @@ async function listEvents(read, account, identity, request, now, revision = 0) {
   const index = new Map(chosen.map((edited, position2) => [`${edited.id}@${new Date(edited.t).toISOString()}`, position2]));
   const last = fits === screened.events.length ? chosen.length - 1 : index.get(page[fits - 1].external_id);
   const refused = screened.refused.filter((entry) => index.get(entry.external_id) <= last);
-  const more = cut6 === true || region.length > last + 1 || follows;
+  const moreInSegment = region.length > last + 1 || follows;
+  const moreAbove = ceil !== void 0 && ceil < end;
+  const more = moreInSegment || moreAbove;
   const lastEdit = chosen[last];
-  const position = cut6 === true ? after : more && lastEdit !== void 0 ? { t: lastEdit.t, i: lastEdit.id } : { t: Math.max(end, after.t), i: PAST_EVERY_ID };
-  return eventsListResult(pageIdentity, page, cursorAt(position), more, { refused, ...gap === void 0 ? {} : { gap }, plugin: PACKAGE, asOf });
+  const position = moreInSegment && lastEdit !== void 0 ? { t: lastEdit.t, i: lastEdit.id } : moreAbove ? { t: ceil, i: PAST_EVERY_ID } : { t: Math.max(end, after.t), i: PAST_EVERY_ID };
+  const nextCeilings = moreInSegment ? ceilings : moreAbove ? ceilings.slice(1) : [];
+  return eventsListResult(pageIdentity, page, cursorAt(position, nextCeilings), more, { refused, ...gap === void 0 ? {} : { gap }, plugin: PACKAGE, asOf });
 }
 function eventsHandler(provider, identities2, now = Date.now) {
   return {
