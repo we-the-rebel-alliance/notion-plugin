@@ -48,7 +48,7 @@ const statusFor = (servers: { name: string; status: { status: string; error?: st
   cache.set("work", { owner: { id: "notion:u-ana", label: "Ana Silva" }, workspace: { id: "ws-work", label: "Northwind Studio" } })
   const status = createStatus({
     manifest,
-    version: "0.0.0-beta.2",
+    version: "0.0.0-beta.3",
     hostVersion: HOST_VERSION,
     aliases: ["work", "personal"],
     problems: [],
@@ -66,7 +66,7 @@ describe("status", () => {
     ])
     const answer = await status.read({ ok: true, agents: ["plan"] })
     expect(answer.name).toBe("notion")
-    expect(answer.version).toBe("0.0.0-beta.2")
+    expect(answer.version).toBe("0.0.0-beta.3")
     expect(answer.host).toEqual({ version: HOST_VERSION, range: "2.6.7", tested: [], note: "OpenCode 2.6.7 is the supported target for notion, and has not been recorded as tested yet." })
     expect(answer.state).toBe("needs_sign_in")
     expect(answer.accounts.map((account) => [account.alias, account.state, account.server])).toEqual([
@@ -75,7 +75,7 @@ describe("status", () => {
     ])
     expect(answer.accounts[0]?.owner?.orgs?.[0]).toEqual({ id: "notion-workspace:ws-work", label: "Northwind Studio" })
     expect(answer.unguardedAgents).toEqual(["plan"])
-    expect(answer.nextStep).toMatch(/Sign in/)
+    expect(answer.nextStep).toBe("Open /mcps, choose notion-personal and sign in, or run: opencode mcp auth notion-personal")
   })
 
   test("writes one account event for a change, and nothing for a status that repeats", async () => {
@@ -86,7 +86,7 @@ describe("status", () => {
     const cache = identities()
     const status = createStatus({
       manifest,
-      version: "0.0.0-beta.2",
+      version: "0.0.0-beta.3",
       hostVersion: HOST_VERSION,
       aliases: ["work", "personal"],
       problems: [],
@@ -115,7 +115,7 @@ describe("status", () => {
   test("continues the call's trace on the account event it writes", async () => {
     const status = createStatus({
       manifest,
-      version: "0.0.0-beta.2",
+      version: "0.0.0-beta.3",
       hostVersion: HOST_VERSION,
       aliases: ["work"],
       problems: [],
@@ -150,7 +150,7 @@ describe("status", () => {
     const cache = identities()
     const status = createStatus({
       manifest,
-      version: "0.0.0-beta.2",
+      version: "0.0.0-beta.3",
       hostVersion: HOST_VERSION,
       aliases: ["work"],
       problems: ["Your mcp.servers.notion points at another server."],
@@ -177,7 +177,7 @@ describe("status", () => {
   test("formats the command view without content", () => {
     const text = formatStatus({
       name: "notion",
-      version: "0.0.0-beta.2",
+      version: "0.0.0-beta.3",
       host: { version: HOST_VERSION, range: ">=2.5.1 <2.7.0", tested: ["2.6.4", "2.5.1"] },
       state: "ready",
       accounts: [{ alias: "work", state: "ready", owner: { id: "notion:u-ana", label: "Ana Silva" } }],

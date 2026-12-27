@@ -38,8 +38,16 @@ describe("events_list", () => {
       "p-work-4@2026-11-18T11:00:00.000Z",
       "p-work-2@2026-11-19T08:40:00.000Z",
     ])
-    expect(page.events[0]).toMatchObject({ kind: "doc", text: "", actors: [], labels: ["page"], ids: { page_id: "p-work-1" } })
+    expect(page.events[0]).toMatchObject({
+      kind: "doc",
+      text: "",
+      actors: [],
+      labels: ["page"],
+      url: "https://app.notion.com/p/p-work-1",
+      ids: { page_id: "p-work-1" },
+    })
     expect(page.events[1]?.url).toBeNull()
+    expect(page.events[2]?.url).toBe("https://www.notion.so/p-work-2")
   })
 
   test("declares the doc kind, page_id ids and every appliesTo.events binding", () => {

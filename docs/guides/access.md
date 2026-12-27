@@ -47,7 +47,8 @@ OpenCode's rules still apply; it checks the write result is complete including e
 nested failures, matching page/calendar targets and consistent wrapper output, then tells every app with `changed`.
 Malformed, empty, failed, partial, ambiguous, unknown-status or inconsistent write results are explicit uncertain
 outcomes with no invalidation and no automatic retry. For an action-backed vendor tool, the vendor's own tool asks every
-time; the action shows more before you decide. `read-only` still refuses mutating tools. `notion-update-data-source`
+time; the action shows more before you decide. `read-only` still refuses mutating tools. `notion-create-file-upload`
+and `notion-create-attachment` ask every time even when a saved rule allows the plugin. `notion-update-data-source`
 with `in_trash: true`, `DROP COLUMN`, `ALTER COLUMN` or a `null` property, and `notion-update-folder` with
 `command: "remove_files"`, are classified as `delete` and ask every time.
 

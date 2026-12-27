@@ -67,7 +67,7 @@ OpenCode, and for teams whose agents read and change their workspace.
   version 2 and OpenCode `2.6.7` as the supported beta target with `tested` empty pending release qualification, other
   versions starting with untested status and refusing only when a required API is missing), the
   `conformance.json` report from `plugin-kit check --json` and `SHA256SUMS` for both. No npm package is published.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.0.0-beta.2`, at commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`; OpenCode's plugin API `2.6.7`;
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.0.0-beta.3`, at commit `adf52f959f68bab604d8a28c457f7d60a1517986`; OpenCode's plugin API `2.6.7`;
   and Notion's MCP server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves
   without a version to pin.
 - **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode. `deploy` does not run it.
@@ -76,7 +76,7 @@ OpenCode, and for teams whose agents read and change their workspace.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.2/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.3/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
@@ -111,10 +111,10 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 OpenCode `2.6.7` and a Notion account.
 
-Install `v0.0.0-beta.2`:
+Install `v0.0.0-beta.3`:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.2
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.3
 ```
 
 Start a new session, open `/mcps`, choose `notion` (or `notion-<alias>`) and sign in, or run `opencode mcp auth notion`. In an app that has no `/mcps`, open its list of MCP servers in the settings and sign in there. Then ask the agent to call the plugin's `status` tool. It
@@ -151,7 +151,7 @@ python3 -m venv .cache/docs-venv
 
 ## Release
 
-`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.0-beta.3` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `release.yml`. The release steps are in [Release](docs/development/release.md).
 
 ## Licence

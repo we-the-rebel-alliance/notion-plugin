@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest"
-import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { register, refusalOf, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
 import { ACTIONS, actionHandlers, actionManifest, ACTION_OUTPUT, COMMIT_OUTPUT, COMMITTED_OUTPUT, type ActionSpec } from "../../src/actions.ts"
 import { manifest } from "../../src/manifest.ts"
 import { identities } from "../../src/provider/identity.ts"
@@ -355,6 +358,85 @@ describe("a commit", () => {
       (error: unknown) => codeOf(error) === "PLAN_INVALID",
     )
     expect(fake.calls).toEqual([])
+  })
+
+  test("commit_page_delete makes no Notion call and emits no changed event when the person declines", async () => {
+    const { fake, handlers } = handlersFor()
+    let rpcHandlers: Record<string, (req: unknown, ctx: unknown) => Promise<unknown>> = {}
+    const emitted: { event: string; data: unknown }[] = []
+    const asks: { action: string; required?: unknown }[] = []
+    const agents = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
+    const evaluateHooks: ((event: { action: string; metadata?: Record<string, unknown>; effect: "allow" | "deny" | "ask"; message?: string }) => void | Promise<void>)[] = []
+    const context = {
+      options: { access: "all", accounts: { work: {} } },
+      agent: {
+        list: async () => ({ data: agents }),
+        get: async () => ({ data: { permissions: agents[0]?.permissions ?? [] } }),
+        transform: async () => ({ dispose: async () => {} }),
+      },
+      tool: {
+        transform: async (callback: (editor: { list(): readonly unknown[]; update(): void; namespace(): void; add(): void }) => void) => {
+          callback({ list: () => [], update: () => {}, namespace: () => {}, add: () => {} })
+          return { dispose: async () => {} }
+        },
+      },
+      session: { get: async () => ({ agent: "build", permissions: [] }) },
+      permission: {
+        hook: async (name: string, callback: (typeof evaluateHooks)[number]) => {
+          if (name === "evaluate") evaluateHooks.push(callback)
+          return { dispose: async () => {} }
+        },
+        assert: async (input: { action: string; metadata?: Record<string, unknown> }) => {
+          const event: { action: string; metadata?: Record<string, unknown>; effect: "allow" | "deny" | "ask"; message?: string } = { ...input, effect: "allow" }
+          for (const hook of evaluateHooks) await hook(event)
+          if (event.effect === "ask" || event.metadata?.["required"] === true) {
+            asks.push({ action: event.action, required: event.metadata?.["required"] })
+            throw new Error("User declined")
+          }
+        },
+        list: async () => [],
+        reply: async () => {},
+      },
+      rpc: {
+        register: async (_def: unknown, table: Record<string, (req: unknown, ctx: unknown) => Promise<unknown>>) => {
+          rpcHandlers = table
+          return { events: { emit: async (event: string, data: unknown) => { emitted.push({ event, data }) } }, dispose: async () => {} }
+        },
+      },
+    } as unknown as RegisterContext
+    const stubHandler = { description: "Stub handler.", input: { type: "object" as const }, output: { type: "object" as const }, run: async () => ({}) }
+    const allHandlers = {
+      ...Object.fromEntries(
+        Object.keys(manifest.methods)
+          .filter((name) => !name.startsWith("mcp:"))
+          .map((name) => [name, stubHandler]),
+      ),
+      ...handlers,
+    }
+    const registration = await register(context, manifest, allHandlers, {
+      execution: { path: join(mkdtempSync(join(tmpdir(), "notion-decline-")), "execution.sqlite") },
+    })
+    const call = async (method: string, input: unknown) =>
+      rpcHandlers[method]!(
+        { sessionID: "example-ses-notion", input },
+        {
+          signal: new AbortController().signal,
+          error: (_t: string, msg: string, data: unknown) => {
+            throw Object.assign(new Error(msg), { data })
+          },
+        },
+      )
+    try {
+      const planned = (await call("plan_page_delete", { account: "work", page_ids: ["p-work-1"] })) as { planId: string }
+      const before = fake.calls.filter((entry) => entry.tool === "notion-delete-pages").length
+      await expect(call("commit_page_delete", { planId: planned.planId })).rejects.toThrow(/declined/)
+      expect(asks.at(-1)?.action).toBe("notion.commit_page_delete")
+      expect(asks.at(-1)?.required).toBe(true)
+      expect(fake.calls.filter((entry) => entry.tool === "notion-delete-pages")).toHaveLength(before)
+      expect(emitted.filter((entry) => entry.event === "changed")).toEqual([])
+    } finally {
+      await registration.dispose()
+    }
   })
 
   test("leaves out an answer too large to carry, and still succeeds", async () => {

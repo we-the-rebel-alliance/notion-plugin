@@ -1,8 +1,12 @@
 import { describe, expect, test } from "vitest"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { effectFor, evaluate, rulesFor, toolAction } from "@we-the-rebel-alliance/plugin-contract/access"
 import { checkManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { createMcpActionAllowance, register, type RegisterContext } from "@we-the-rebel-alliance/plugin-contract/register"
 import { manifest } from "../../src/manifest.ts"
-import { classifyNotionMcpCall } from "../../src/mcp-routes.ts"
+import { classifyNotionMcpCall, RAW_WRITE_ROUTES } from "../../src/mcp-routes.ts"
 import { createProvider } from "../../src/provider/notion.ts"
 import { methodCall } from "../support/call.ts"
 import { SENSITIVE_READS, VENDOR_TOOLS, createSyntheticVendor } from "../support/vendor-tools.ts"
@@ -168,6 +172,95 @@ describe("input-based delete classification for Notion MCP write tools", () => {
     ]
     for (const [tool, input] of normal) {
       expect(classifyNotionMcpCall(tool, input), `${tool} ${JSON.stringify(input)}`).toBeUndefined()
+    }
+  })
+
+  test("forces notion-create-file-upload and notion-create-attachment, and a declined sensitive read makes no call", async () => {
+    for (const tool of ["notion-create-file-upload", "notion-create-attachment"]) {
+      expect(classifyNotionMcpCall(tool, {}), tool).toEqual({ class: "write", forced: true })
+      expect(classifyNotionMcpCall(tool, undefined), `${tool} undefined`).toEqual({ class: "write", forced: true })
+      expect(classifyNotionMcpCall(tool, "not-an-object"), `${tool} non-object`).toEqual({ class: "write", forced: true })
+    }
+
+    const ran: string[] = []
+    const asks: { action: string; required?: unknown }[] = []
+    const evaluateHooks: ((event: { action: string; metadata?: Record<string, unknown>; effect: "allow" | "deny" | "ask"; message?: string }) => void | Promise<void>)[] = []
+    const tools: { id: string; execute: (input: unknown, ctx: unknown) => Promise<unknown> }[] = [
+      { id: toolAction("notion-work", "notion-create-file-upload"), execute: async () => { ran.push("notion-create-file-upload"); return { output: { ok: true } } } },
+      { id: toolAction("notion-work", "notion-create-attachment"), execute: async () => { ran.push("notion-create-attachment"); return { output: { ok: true } } } },
+      { id: toolAction("notion-work", "notion-get-users"), execute: async () => { ran.push("notion-get-users"); return { output: { ok: true } } } },
+      { id: toolAction("notion-work", "notion-update-folder"), execute: async () => { ran.push("notion-update-folder"); return { output: { ok: true } } } },
+    ]
+    const agents = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
+    const context = {
+      options: { access: "all", accounts: { work: {} } },
+      agent: {
+        list: async () => ({ data: agents }),
+        get: async () => ({ data: { permissions: agents[0]?.permissions ?? [] } }),
+        transform: async () => ({ dispose: async () => {} }),
+      },
+      tool: {
+        list: async () => tools,
+        register: async (def: (typeof tools)[number]) => { tools.push(def); return { dispose: async () => {} } },
+        transform: async (callback: (editor: { list(): readonly (typeof tools)[number][]; update(id: string, change: (tool: (typeof tools)[number]) => void): void; namespace(): void; add(tool: (typeof tools)[number]): void }) => void) => {
+          callback({
+            list: () => tools,
+            update: (id, change) => {
+              const target = tools.find((item) => item.id === id)
+              if (target !== undefined) change(target)
+            },
+            namespace: () => {},
+            add: (tool) => { tools.push(tool) },
+          })
+          return { dispose: async () => {} }
+        },
+      },
+      session: { get: async () => ({ agent: "build", permissions: [] }) },
+      permission: {
+        hook: async (name: string, callback: (typeof evaluateHooks)[number]) => {
+          if (name === "evaluate") evaluateHooks.push(callback)
+          return { dispose: async () => {} }
+        },
+        assert: async (input: { action: string; metadata?: Record<string, unknown> }) => {
+          const event: { action: string; metadata?: Record<string, unknown>; effect: "allow" | "deny" | "ask"; message?: string } = { ...input, effect: "allow" }
+          for (const hook of evaluateHooks) await hook(event)
+          if (event.effect === "deny") throw new Error(event.message ?? "Permission denied")
+          if (event.effect === "ask") {
+            asks.push({ action: event.action, required: event.metadata?.["required"] })
+            throw new Error("User declined")
+          }
+        },
+        list: async () => [],
+        reply: async () => {},
+      },
+      rpc: { register: async () => ({ events: { emit: async () => {} }, dispose: async () => {} }) },
+    } as unknown as RegisterContext
+    const stubHandler = { description: "Stub handler.", input: { type: "object" as const }, output: { type: "object" as const }, run: async () => ({}) }
+    const stubHandlers = Object.fromEntries(
+      Object.keys(manifest.methods)
+        .filter((name) => !name.startsWith("mcp:"))
+        .map((name) => [name, stubHandler]),
+    )
+    const allowance = createMcpActionAllowance({ plugin: manifest.plugin.name, aliases: ["work"], manifest, routes: RAW_WRITE_ROUTES })
+    const registration = await register(context, manifest, stubHandlers, {
+      mcpGuard: allowance,
+      classifyMcpCall: classifyNotionMcpCall,
+      execution: { path: join(mkdtempSync(join(tmpdir(), "notion-forced-")), "execution.sqlite") },
+    })
+    try {
+      const callCtx = { sessionID: "example-ses-notion", agent: "build", messageID: "example-msg-1", id: "example-call-1", signal: new AbortController().signal, progress: async () => undefined }
+      for (const name of ["notion-create-file-upload", "notion-create-attachment", "notion-get-users"]) {
+        const action = toolAction("notion-work", name)
+        const tool = tools.find((item) => item.id === action)!
+        await expect(tool.execute({ filename: "example-file.txt" }, callCtx)).rejects.toThrow(/declined/)
+        expect(asks.at(-1)).toEqual({ action, required: true })
+        expect(ran).toEqual([])
+      }
+      const ordinary = tools.find((item) => item.id === toolAction("notion-work", "notion-update-folder"))!
+      await ordinary.execute({ folder_id: "example-folder", command: "add_files", file_upload_ids: ["example-u-1"] }, callCtx)
+      expect(ran).toEqual(["notion-update-folder"])
+    } finally {
+      await registration.dispose()
     }
   })
 })

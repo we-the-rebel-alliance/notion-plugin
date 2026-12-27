@@ -126,7 +126,7 @@ function job(workflow: Workflow, name: string): Job {
 const REUSABLE = (file: string) => `we-the-rebel-alliance/.github/.github/workflows/${file}@master`
 
 /** The reviewed commit of the organisation's release workflow, which is always pinned by full SHA. */
-const RELEASE = "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@df619fa03ec7fcd69cf0c415170edc204c6418b9"
+const RELEASE = "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@676c58ee37ae4d3661ffca68150f37bfe84adabc"
 
 describe("repository style", () => {
   test("the README has the standard's sections, in order, under a title that is not a package name", () => {
@@ -365,9 +365,9 @@ describe("repository style", () => {
       devDependencies?: Record<string, string>
       capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(pkg.version).toBe("0.0.0-beta.2")
+    expect(pkg.version).toBe("0.0.0-beta.3")
     expect(pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.2",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.3",
     )
     for (const name of ["@opencode/plugin", "@opencode/sdk", "@opencode/client"]) {
       expect(pkg.devDependencies?.[name]).toBe("2.6.7")
@@ -378,9 +378,9 @@ describe("repository style", () => {
       packages: Record<string, { version?: string; resolved?: string }>
     }
     const entry = lock.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
-    expect(entry?.version).toBe("0.0.0-beta.2")
+    expect(entry?.version).toBe("0.0.0-beta.3")
     expect(entry?.resolved).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#e6eb2d0715665d27fbe5f921171c5de224d2c3bd",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#adf52f959f68bab604d8a28c457f7d60a1517986",
     )
   })
 

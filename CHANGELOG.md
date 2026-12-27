@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.3 (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.
+- Pass-through MCP tools `notion-create-file-upload` and `notion-create-attachment` ask every time, even when a saved
+  rule allows the plugin. `docs/security.md` and `docs/guides/access.md` name both tools.
+
 ## 0.0.0-beta.2 (2026-12-27)
 - **Sign-in instructions:** name `/mcps` with the server name (`notion` or `notion-<alias>`) and `opencode mcp auth <server>`.
 - **Connecting status:** `status` reports a server that is still connecting as `error` with reason `the server is still connecting` and next step `Ask again in a few seconds.`, and emits no account event for it.
