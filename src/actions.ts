@@ -496,7 +496,7 @@ const PAGE_UPDATE: ActionSpec = {
         type: "string",
         enum: [...UPDATE_COMMANDS],
         title: "Command",
-        description: "update_properties changes property values; update_content finds and replaces text; insert_content adds blocks; replace_content replaces the whole body; apply_template applies a template.",
+        description: "update_properties changes property values; update_content finds and replaces text; insert_content adds blocks; replace_content replaces the whole body; apply_template applies a template. Defaults to insert_content when content is supplied without another command's fields.",
       },
       properties: { type: "object", additionalProperties: true, title: "Properties", description: "For update_properties: the properties to set, by the exact names the page or its data source uses." },
       new_str: { type: "string", minLength: 1, maxLength: CONTENT_MAX, title: "New content", description: "For replace_content: the new body, which replaces the whole page." },
@@ -520,14 +520,16 @@ const PAGE_UPDATE: ActionSpec = {
       position: { type: "object", additionalProperties: true, title: "Position", description: "For insert_content: where the blocks go, such as { type: \"start\" }." },
       template_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Template", description: "For apply_template: the page id to use as a template." },
     },
-    ["page_id", "command"],
+    ["page_id"],
     "Update a page",
   ),
   output: ACTION_OUTPUT,
   plan(input, account) {
     const pageId = requiredText(input, "page_id")
-    const command = requiredText(input, "command", 64) as UpdateCommand
-    if (!(UPDATE_COMMANDS as readonly string[]).includes(command)) throw inputInvalid(`command must be one of ${UPDATE_COMMANDS.join(", ")}`)
+    const rawCommand = input["command"] === undefined || input["command"] === null ? undefined : requiredText(input, "command", 64)
+    if (rawCommand !== undefined && !(UPDATE_COMMANDS as readonly string[]).includes(rawCommand)) {
+      throw inputInvalid(`command must be one of ${UPDATE_COMMANDS.join(", ")}`)
+    }
     const held = input["properties"]
     if (held === null) throw inputInvalid("properties must be an object, not null")
     if (held !== undefined && !plain(held)) throw inputInvalid("properties must be an object")
@@ -539,6 +541,14 @@ const PAGE_UPDATE: ActionSpec = {
     const inserted = input["content"] === undefined || input["content"] === null ? undefined : requiredText(input, "content", CONTENT_MAX)
     const updates = objects(input, "content_updates", 50)
     const templateId = text(input, "template_id", ID_MAX)
+    let command: UpdateCommand
+    if (rawCommand !== undefined) {
+      command = rawCommand as UpdateCommand
+    } else if (inserted !== undefined && properties === undefined && body === undefined && updates === undefined && templateId === undefined) {
+      command = "insert_content"
+    } else {
+      throw inputInvalid("command is required")
+    }
     let total = 0
     const contentUpdates = updates?.map((entry, index) => {
       const oldStr = entry["old_str"]
@@ -620,33 +630,50 @@ const PAGE_DELETE: ActionSpec = {
   preview: "plan_page_delete",
   commit: "commit_page_delete",
   appliesTo: [PAGES_CAPABILITY],
-  appliesToEvents: [{ kind: "doc", input: { page_ids: "ids.page_id" } }],
+  appliesToEvents: [{ kind: "doc", input: { page_id: "ids.page_id" } }],
   input: inputWithAccount(
     {
+      page_id: {
+        type: "string",
+        minLength: 1,
+        maxLength: ID_MAX,
+        title: "Page",
+        description: "The id of one page or database row to move to Trash. Use this or page_ids, not both.",
+      },
       page_ids: {
         type: "array",
         minItems: 1,
         maxItems: 20,
         title: "Pages",
-        description: "The ids of the pages or database rows to move to Trash.",
+        description: "The ids of the pages or database rows to move to Trash. Use this or page_id, not both.",
         items: { type: "string", minLength: 1, maxLength: ID_MAX },
       },
     },
-    ["page_ids"],
+    [],
     "Move pages to Trash",
   ),
   output: ACTION_OUTPUT,
   plan(input, account) {
+    const single = input["page_id"]
     const listed = input["page_ids"]
-    if (!Array.isArray(listed) || listed.length === 0 || listed.length > 20) throw inputInvalid("page_ids must hold 1 to 20 page ids")
-    const seen = new Set<string>()
-    const ids = listed.map((entry, index) => {
-      if (typeof entry !== "string" || entry.trim() === "" || entry.trim().length > ID_MAX) throw inputInvalid(`page_ids[${index}] must be a page id`)
-      const id = entry.trim()
-      if (seen.has(id)) throw inputInvalid(`page_ids[${index}] repeats an earlier page id`)
-      seen.add(id)
-      return id
-    })
+    const hasSingle = single !== undefined && single !== null
+    const hasListed = listed !== undefined && listed !== null
+    if (hasSingle && hasListed) throw inputInvalid("pass page_id or page_ids, not both")
+    if (!hasSingle && !hasListed) throw inputInvalid("pass page_id or page_ids")
+    let ids: string[]
+    if (hasSingle) {
+      ids = [requiredText(input, "page_id", ID_MAX)]
+    } else {
+      if (!Array.isArray(listed) || listed.length === 0 || listed.length > 20) throw inputInvalid("page_ids must hold 1 to 20 page ids")
+      const seen = new Set<string>()
+      ids = listed.map((entry, index) => {
+        if (typeof entry !== "string" || entry.trim() === "" || entry.trim().length > ID_MAX) throw inputInvalid(`page_ids[${index}] must be a page id`)
+        const id = entry.trim()
+        if (seen.has(id)) throw inputInvalid(`page_ids[${index}] repeats an earlier page id`)
+        seen.add(id)
+        return id
+      })
+    }
     const call = { page_ids: ids, user_confirmed: true }
     const summary = `Move ${ids.length === 1 ? "the page" : `${ids.length} pages`} to Trash: ${cut(ids.join(", "), 300)}.`
     return {

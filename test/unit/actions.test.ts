@@ -264,6 +264,54 @@ describe("the vendor shapes a plan builds", () => {
     await expect(run({ command: "update_properties", properties: {}, new_str: "x" })).rejects.toSatisfy(invalid)
   })
 
+  test("a page update defaults command to insert_content when content is supplied alone", async () => {
+    const { handlers } = handlersFor()
+    const run = (input: Record<string, unknown>) => handlers["plan_page_update"]!.run({ page_id: "p-work-1", ...input }, methodCall("work"))
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+
+    const inserted = (await run({ content: "- from card" })) as { vendor: { input: Record<string, unknown> } }
+    expect(inserted.vendor.input).toEqual({ page_id: "p-work-1", command: "insert_content", content: "- from card" })
+
+    const positioned = (await run({ content: "- top", position: { type: "start" } })) as { vendor: { input: Record<string, unknown> } }
+    expect(positioned.vendor.input).toEqual({ page_id: "p-work-1", command: "insert_content", content: "- top", position: { type: "start" } })
+
+    await expect(run({})).rejects.toSatisfy(invalid)
+    await expect(run({ command: "" , content: "- from card" })).rejects.toSatisfy(invalid)
+    await expect(run({ command: "   ", content: "- from card" })).rejects.toSatisfy(invalid)
+    await expect(run({ content: "   " })).rejects.toSatisfy(invalid)
+    await expect(run({ properties: { title: "x" } })).rejects.toSatisfy(invalid)
+    await expect(run({ content: "- from card", properties: { title: "x" } })).rejects.toSatisfy(invalid)
+    await expect(run({ content: "- from card", new_str: "whole body" })).rejects.toSatisfy(invalid)
+    await expect(run({ content: "- from card", content_updates: [{ old_str: "a", new_str: "b" }] })).rejects.toSatisfy(invalid)
+    await expect(run({ content: "- from card", template_id: "tpl-1" })).rejects.toSatisfy(invalid)
+  })
+
+  test("a page delete accepts a single scalar page_id or a page_ids list, never both or neither", async () => {
+    const { fake, handlers } = handlersFor()
+    const run = (input: Record<string, unknown>) => handlers["plan_page_delete"]!.run(input, methodCall("work"))
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+
+    const single = (await run({ page_id: "p-work-1" })) as { vendor: { input: Record<string, unknown> }; reaches?: { id: string }[] }
+    expect(single.vendor.input).toEqual({ page_ids: ["p-work-1"], user_confirmed: true })
+    expect(single.reaches).toEqual([{ id: "notion-page:p-work-1", label: "Everyone who can see the page" }])
+
+    const recorded = bus()
+    const committed = (await handlers["commit_page_delete"]!.run({ planId: "plan_1" }, { ...methodCall("work"), plan: single, bus: recorded.bus } as never)) as {
+      output: { ok: boolean; tool: string }
+    }
+    expect(committed.output).toMatchObject({ ok: true, tool: "notion-delete-pages" })
+    expect(fake.calls.at(-1)).toMatchObject({ tool: "notion-delete-pages", input: { page_ids: ["p-work-1"], user_confirmed: true } })
+
+    const list = (await run({ page_ids: ["p-work-1", "p-work-2"] })) as { vendor: { input: Record<string, unknown> } }
+    expect(list.vendor.input).toEqual({ page_ids: ["p-work-1", "p-work-2"], user_confirmed: true })
+
+    await expect(run({})).rejects.toSatisfy(invalid)
+    await expect(run({ page_id: "p-work-1", page_ids: ["p-work-1"] })).rejects.toSatisfy(invalid)
+    await expect(run({ page_id: "   " })).rejects.toSatisfy(invalid)
+    await expect(run({ page_id: ["p-work-1"] })).rejects.toSatisfy(invalid)
+    await expect(run({ page_ids: "p-work-1" })).rejects.toSatisfy(invalid)
+  })
+
   test("a calendar action refuses an absent or empty list rather than sending nothing", async () => {
     const { handlers } = handlersFor()
     const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"

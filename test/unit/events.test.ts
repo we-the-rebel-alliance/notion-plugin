@@ -61,7 +61,7 @@ describe("events_list", () => {
     expect(mapped).toEqual({
       "notion.comment": [{ kind: "doc", input: { page_id: "ids.page_id" }, promptField: "markdown" }],
       "notion.page-update": [{ kind: "doc", input: { page_id: "ids.page_id" }, promptField: "content" }],
-      "notion.page-delete": [{ kind: "doc", input: { page_ids: "ids.page_id" } }],
+      "notion.page-delete": [{ kind: "doc", input: { page_id: "ids.page_id" } }],
     })
     for (const action of manifest.actions.filter((entry) => entry.appliesTo?.events !== undefined)) {
       for (const binding of action.appliesTo?.events ?? []) {

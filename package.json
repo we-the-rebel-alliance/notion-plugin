@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/notion-plugin",
-  "version": "0.0.0-beta.4",
+  "version": "0.0.0-beta.5",
   "private": true,
   "description": "Notion's pages, databases, comments, files and calendar for an OpenCode agent, one MCP account per alias",
   "keywords": [
@@ -1190,7 +1190,7 @@
                 "apply_template"
               ],
               "title": "Command",
-              "description": "update_properties changes property values; update_content finds and replaces text; insert_content adds blocks; replace_content replaces the whole body; apply_template applies a template."
+              "description": "update_properties changes property values; update_content finds and replaces text; insert_content adds blocks; replace_content replaces the whole body; apply_template applies a template. Defaults to insert_content when content is supplied without another command's fields."
             },
             "properties": {
               "type": "object",
@@ -1258,8 +1258,7 @@
             }
           },
           "required": [
-            "page_id",
-            "command"
+            "page_id"
           ],
           "additionalProperties": false
         },
@@ -1326,7 +1325,7 @@
             {
               "kind": "doc",
               "input": {
-                "page_ids": "ids.page_id"
+                "page_id": "ids.page_id"
               }
             }
           ]
@@ -1346,12 +1345,19 @@
               "title": "Account",
               "description": "The account alias, such as work; omit it when the plugin has one account."
             },
+            "page_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 320,
+              "title": "Page",
+              "description": "The id of one page or database row to move to Trash. Use this or page_ids, not both."
+            },
             "page_ids": {
               "type": "array",
               "minItems": 1,
               "maxItems": 20,
               "title": "Pages",
-              "description": "The ids of the pages or database rows to move to Trash.",
+              "description": "The ids of the pages or database rows to move to Trash. Use this or page_id, not both.",
               "items": {
                 "type": "string",
                 "minLength": 1,
@@ -1359,9 +1365,7 @@
               }
             }
           },
-          "required": [
-            "page_ids"
-          ],
+          "required": [],
           "additionalProperties": false
         },
         "output": {
