@@ -63,5 +63,57 @@ describe("the provider", () => {
     expect(answerOf({ output: { a: 1 } })).toEqual({ a: 1 })
     expect(answerOf({ content: [{ type: "text", text: '{"b":2}' }] })).toEqual({ b: 2 })
     expect(answerOf({ content: "not json" })).toBeUndefined()
+    expect(answerOf({ content: [] })).toBeUndefined()
+    expect(answerOf({ content: [{ type: "text", text: "  " }] })).toBeUndefined()
+    expect(answerOf({ isError: true, output: { id: "x" } })).toBeUndefined()
+    expect(answerOf(undefined)).toBeUndefined()
+  })
+
+  test("reads the real MCP structuredContent wrapper and refuses inconsistent structured output or text", () => {
+    const payload = { id: "comment-1", object: "comment" }
+    expect(answerOf({ structuredContent: payload, content: [{ type: "text", text: JSON.stringify(payload) }] })).toEqual(payload)
+    expect(answerOf({ output: payload, content: [{ type: "text", text: JSON.stringify(payload) }] })).toEqual(payload)
+    expect(answerOf({ structuredContent: payload, output: payload, content: [{ type: "text", text: JSON.stringify(payload) }] })).toEqual(payload)
+    expect(answerOf({ structuredContent: payload, output: { ...payload, id: "other" } })).toBeUndefined()
+    expect(answerOf({ structuredContent: payload, content: [{ type: "text", text: JSON.stringify({ ...payload, id: "other" }) }] })).toBeUndefined()
+    expect(answerOf({ output: payload, content: [{ type: "text", text: "not JSON" }] })).toBeUndefined()
+    expect(answerOf({ structuredContent: payload, content: [{ type: "text", text: "not JSON" }] })).toBeUndefined()
+    expect(answerOf({ structuredContent: payload })).toEqual(payload)
+    expect(answerOf({ content: [{ type: "text", text: JSON.stringify(payload) }], output: JSON.stringify(payload) })).toEqual(payload)
+    expect(answerOf({ content: [{ type: "text", text: '{"id":"one"}' }], output: '{"id":"two"}' })).toBeUndefined()
+  })
+
+  test("preserves the exact provider subject and workspace id bytes", async () => {
+    const workspace = {
+      ...WORKSPACES.work,
+      id: "WS-Case",
+      user: { ...WORKSPACES.work.user, id: "U-Case" },
+    }
+    const { reader } = readerFor({ work: workspace })
+    const identity = await reader.identity()
+    expect(identity.owner.id).toBe("notion:U-Case")
+    expect(identity.workspace?.id).toBe("WS-Case")
+  })
+
+  test("refuses an empty or malformed write result as an explicit uncertain outcome", async () => {
+    const fake = createFakeTools({ workspaces: WORKSPACES })
+    const provider = createProvider({
+      tool: {
+        list: async () => [
+          {
+            id: "notion-work_notion-create-comment",
+            name: "notion-create-comment",
+            execute: async () => ({ content: [] }),
+          },
+        ],
+      } as never,
+      mcp: fake.mcp,
+      owned: () => true,
+    })
+    const reader = provider.reader("work", methodCall("work"))
+    await expect(reader.call("notion-create-comment", {}, "write")).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+      next: expect.stringContaining("do not repeat the write automatically"),
+    })
   })
 })

@@ -15,7 +15,7 @@ export interface ServerSource {
 }
 
 /** What account registration did, and what it could not. */
-export interface AccountsSetup {
+interface AccountsSetup {
   /** Every alias the options declare, in their order. */
   readonly aliases: readonly string[]
   /** The aliases whose MCP server this plugin registered. */
@@ -103,7 +103,7 @@ export async function registerNotionAccounts(
       result = await registerAccounts(ctx, {
         manifest,
         options: narrowed,
-        server: (account) => serverConfig(redirects.has(account.alias) ? redirects.get(account.alias) : oauthRedirectFrom(narrowed, account.alias)),
+        server: (account) => serverConfig(redirects.get(account.alias)),
       })
     } catch (error) {
       return { aliases, registered: [], problems: [error instanceof Error ? error.message : String(error)], ...(source === undefined ? {} : { source }) }

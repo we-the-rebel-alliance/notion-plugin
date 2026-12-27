@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
 import { eventsHandler, listEvents, SOURCE } from "../../src/handlers/events.ts"
+import { manifest } from "../../src/manifest.ts"
 import { identities } from "../../src/provider/identity.ts"
 import { createProvider, type Edited, type Searched, type SearchRequest } from "../../src/provider/notion.ts"
 import { methodCall } from "../support/call.ts"
@@ -37,8 +38,38 @@ describe("events_list", () => {
       "p-work-4@2026-11-18T11:00:00.000Z",
       "p-work-2@2026-11-19T08:40:00.000Z",
     ])
-    expect(page.events[0]).toMatchObject({ kind: "doc", text: "", actors: [], labels: ["page"] })
+    expect(page.events[0]).toMatchObject({ kind: "doc", text: "", actors: [], labels: ["page"], ids: { page_id: "p-work-1" } })
     expect(page.events[1]?.url).toBeNull()
+  })
+
+  test("declares the doc kind, page_id ids and every appliesTo.events binding", () => {
+    const source = manifest.sources.find((entry) => entry.id === "notion.pages")
+    expect(source).toMatchObject({ kind: "events", reads: "doc" })
+    const mapped = Object.fromEntries(
+      manifest.actions
+        .filter((action) => action.appliesTo?.events !== undefined)
+        .map((action) => [action.id, action.appliesTo?.events]),
+    )
+    expect(mapped).toEqual({
+      "notion.comment": [{ kind: "doc", input: { page_id: "ids.page_id" }, promptField: "markdown" }],
+      "notion.page-update": [{ kind: "doc", input: { page_id: "ids.page_id" }, promptField: "content" }],
+      "notion.page-delete": [{ kind: "doc", input: { page_ids: "ids.page_id" } }],
+    })
+    for (const action of manifest.actions.filter((entry) => entry.appliesTo?.events !== undefined)) {
+      for (const binding of action.appliesTo?.events ?? []) {
+        expect(binding.kind, action.id).toBe("doc")
+        const properties = action.input.properties as Record<string, unknown> | undefined
+        for (const [field, value] of Object.entries(binding.input)) {
+          expect(properties, `${action.id}.${field}`).toHaveProperty(field)
+          expect(value, `${action.id}.${field}`).toBe("ids.page_id")
+        }
+        if (binding.promptField !== undefined) {
+          expect(properties?.[binding.promptField], action.id).toMatchObject({ type: "string" })
+          expect(Object.hasOwn(binding.input, binding.promptField), action.id).toBe(false)
+        }
+      }
+    }
+    expect(manifest.actions.find((action) => action.id === "notion.page-create")?.appliesTo?.events).toBeUndefined()
   })
 
   test("lists another alias's own pages", async () => {
@@ -159,5 +190,91 @@ describe("events_list", () => {
     const second = await listEvents(read, "work", identity, { cursor: first.cursor, limit: 100 }, Date.parse("2026-01-11T12:00:00Z"))
     expect(second.gap?.reason).toBe("window-truncated")
     expect(second.events).toHaveLength(50)
+  })
+})
+
+describe("cursor identity instance binding", () => {
+  test("refuses an old cursor after an alias is cleared or replaced before any provider call", async () => {
+    const mutable = {
+      ...WORKSPACES.work,
+      user: { ...WORKSPACES.work.user },
+    } as { id: string; user: { id: string; name?: string; email?: string; type?: "person" | "bot" } } & typeof WORKSPACES.work
+    const fake = createFakeTools({ workspaces: { work: mutable, personal: WORKSPACES.personal } })
+    const provider = createProvider({ tool: fake.tool, mcp: fake.mcp, owned: () => true })
+    const cache = identities()
+    const handler = eventsHandler(provider, cache, () => NOW)
+    const first = (await handler.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))) as { cursor: string }
+    const before = fake.calls.length
+    cache.clear("work")
+    mutable.id = "ws-replaced"
+    mutable.user.id = "u-replaced"
+    await expect(handler.run({ source: "pages", cursor: first.cursor }, methodCall("work"))).rejects.toSatisfy(
+      (error: unknown) => codeOf(error) === "CURSOR_INVALID",
+    )
+    expect(fake.calls.slice(before)).toEqual([])
+
+    const replacement = (await handler.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))) as { cursor: string }
+    const afterReplacement = fake.calls.length
+    cache.set("work", { owner: { id: "notion:u-someone-else", label: "Someone Else" }, workspace: { id: "ws-replaced", label: "Other" } })
+    await expect(handler.run({ source: "pages", cursor: replacement.cursor }, methodCall("work"))).rejects.toSatisfy(
+      (error: unknown) => codeOf(error) === "CURSOR_INVALID",
+    )
+    expect(fake.calls.slice(afterReplacement)).toEqual([])
+  })
+
+  test("clear retires a pending identity read, rejects its stale resolution and never stores its late identity", async () => {
+    let releaseFirst: ((identity: { owner: { id: string; label: string } }) => void) | undefined
+    const firstRead = new Promise<{ owner: { id: string; label: string } }>((resolve) => {
+      releaseFirst = resolve
+    })
+    let reads = 0
+    const cache = identities()
+    const pending = cache.resolve("work", () => {
+      reads += 1
+      return firstRead
+    })
+    cache.clear("work")
+    await expect(pending).rejects.toSatisfy((error: unknown) => codeOf(error) === "UNAVAILABLE")
+    const replacement = { owner: { id: "notion:u-new", label: "New owner" } }
+    expect(
+      await cache.resolve("work", async () => {
+        reads += 1
+        return replacement
+      }),
+    ).toBe(replacement)
+    const revision = cache.revision("work")
+    releaseFirst?.({ owner: { id: "notion:u-old", label: "Old owner" } })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(cache.get("work")).toBe(replacement)
+    expect(cache.revision("work")).toBe(revision)
+    expect(await cache.resolve("work", async () => ({ owner: { id: "notion:u-late", label: "Late" } }))).toBe(replacement)
+    expect(reads).toBe(2)
+  })
+
+  test("binds a cursor to the exact issuer and subject, not only the alias or owner id", async () => {
+    let searches = 0
+    const read = {
+      async search(): Promise<Searched> {
+        searches += 1
+        return { items: [], count: 0 }
+      },
+    }
+    const one = { owner: { id: "notion:U-ABC", label: "Case" }, workspace: { id: "WS-Case", label: "Case workspace" } }
+    const first = await listEvents(read, "work", one, { since: Date.parse("2026-11-15"), limit: 100 }, NOW)
+    expect(first.events).toEqual([])
+    const searchesBefore = searches
+    for (const changed of [
+      { owner: { id: "notion:U-ABC", label: "Case" }, workspace: { id: "WS-Other", label: "Other workspace" } },
+      { owner: { id: "notion:u-abc", label: "Case" }, workspace: { id: "WS-Case", label: "Case workspace" } },
+      { owner: { id: "notion:U-OTHER", label: "Other" }, workspace: { id: "WS-Case", label: "Case workspace" } },
+    ]) {
+      await expect(listEvents(read, "work", changed, { cursor: first.cursor, limit: 100 }, NOW)).rejects.toSatisfy(
+        (error: unknown) => codeOf(error) === "CURSOR_INVALID",
+      )
+    }
+    expect(searches).toBe(searchesBefore)
+    const again = await listEvents(read, "work", one, { cursor: first.cursor, limit: 100 }, NOW)
+    expect(again.events).toEqual([])
   })
 })

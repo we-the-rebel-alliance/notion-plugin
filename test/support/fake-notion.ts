@@ -10,6 +10,10 @@ export const WORKSPACES: Readonly<Record<"work" | "personal", FakeWorkspace>> = 
     name: "Northwind Studio",
     user: { id: "u-ana", name: "Ana Silva", type: "person" },
     plan: "business",
+    calendars: [
+      { accountId: "cal-ana", calendarId: "cal-work", summary: "Work calendar", primary: true },
+      { accountId: "cal-ana", calendarId: "cal-personal", summary: "Personal calendar" },
+    ],
     pages: [
       {
         id: "p-work-1",
@@ -59,6 +63,7 @@ export const WORKSPACES: Readonly<Record<"work" | "personal", FakeWorkspace>> = 
         location: "Room 2",
         joinUrl: "https://meet.example.com/standup",
         url: "https://app.notion.com/p/event-standup",
+        attendees: [{ email: "ana@example.com", displayName: "Ana Silva" }],
       },
       {
         accountId: "cal-ana",
@@ -67,6 +72,10 @@ export const WORKSPACES: Readonly<Record<"work" | "personal", FakeWorkspace>> = 
         summary: "Launch review",
         start: "2026-11-23T14:00:00.000Z",
         end: "2026-11-23T15:00:00.000Z",
+        attendees: [
+          { email: "ana@example.com", displayName: "Ana Silva" },
+          { email: "ben@example.com", displayName: "Ben Okafor" },
+        ],
       },
       {
         accountId: "cal-ana",
@@ -116,6 +125,7 @@ export const WORKSPACES: Readonly<Record<"work" | "personal", FakeWorkspace>> = 
     name: "Personal",
     user: { id: "u-ana-home", name: "Ana Silva", type: "person" },
     plan: "business",
+    calendars: [{ accountId: "cal-ana-home", calendarId: "cal-home", summary: "Home calendar", primary: true }],
     pages: [
       {
         id: "p-personal-1",

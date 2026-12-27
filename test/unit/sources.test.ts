@@ -5,6 +5,7 @@ import { outputValidator } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { manifest } from "../../src/manifest.ts"
 import { MAX_BYTES, OPERATION, SOURCE, calendarAgendaHandler } from "../../src/handlers/calendar.ts"
 import { MAX_BYTES as DATABASES_MAX_BYTES, OPERATIONS, SOURCE as DATABASES_SOURCE, databasesReadHandler } from "../../src/handlers/databases.ts"
+import { eventsHandler } from "../../src/handlers/events.ts"
 import { createProvider } from "../../src/provider/notion.ts"
 import { identities } from "../../src/provider/identity.ts"
 import { methodCall } from "../support/call.ts"
@@ -369,5 +370,150 @@ describe("databases_read", () => {
     const { handler } = databasesFor({ work: { ...WORKSPACES.work, rows: { "collection://deep": [deep] } } })
     const answer = (await handler.run({ database: "collection://deep" }, methodCall("work"))) as { data: { rows: Record<string, unknown>[] } }
     expect(answer.data.rows[0]?.["Meta"]).toBe('{"formula":{"number":12}}')
+  })
+})
+
+describe("source classification, scopes and snapshot params", () => {
+  test("every source is personal and categorised, every advertised bus signal is real, and snapshots publish bounded params", () => {
+    const sources = manifest.sources
+    expect(sources.map((source) => source.id)).toEqual(["notion.pages", "notion.calendar", "notion.databases"])
+    for (const source of sources) {
+      expect(source.private, source.id).toBe(true)
+      expect(source.category, source.id).toBeDefined()
+      expect(source.operations.length, source.id).toBeGreaterThan(0)
+      expect(source.cost, source.id).toEqual({ class: "free" })
+      expect(source.signals, source.id).toEqual(["bus"])
+    }
+    const [pages, calendar, databases] = sources
+    expect(pages?.category).toBe("document")
+    expect(pages?.scope).toBeUndefined()
+    expect(calendar?.kind === "snapshot" ? calendar.params : undefined).toMatchObject({
+      from: { type: "string", minLength: 1, maxLength: 64, relative: true },
+      to: { type: "string", minLength: 1, maxLength: 64, relative: true },
+      time_zone: { type: "string", minLength: 1, maxLength: 64 },
+    })
+    expect(databases?.scope).toEqual({
+      keys: [
+        {
+          key: "databases",
+          kind: "opaque",
+          cardinality: { min: 1, max: 64 },
+          describe:
+            "The confirmed data source ids or URLs, as a 1 to 64 item array of exact strings, including URLs over 200 characters. A rows read must name one; a listing shows only matching ids or URLs.",
+        },
+      ],
+      describe: "The databases to read, by data source id or URL. Reading every database requires whole-source consent.",
+    })
+    expect(databases?.kind === "snapshot" ? databases.params : undefined).toMatchObject({
+      database: {
+        type: "string",
+        minLength: 1,
+        maxLength: 2048,
+        pattern: "\\S",
+        binding: { kind: "authority", capability: "notion.databases.database" },
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 100,
+        default: 50,
+        binding: { kind: "authority", capability: "notion.databases.limit" },
+      },
+    })
+  })
+
+  test("calendar_agenda refuses a scope because its source is read whole, and bounds and validates its time zone", async () => {
+    const { fake, handler } = calendarFor()
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+    await expect(handler.run({ scope: { calendars: ["cal-work"] } }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ time_zone: "x".repeat(65) }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ time_zone: "Not/AZone" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ time_zone: "   " }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ from: 7 }, methodCall("work"))).rejects.toSatisfy(invalid)
+    expect(fake.calls).toEqual([])
+  })
+
+  test("events_list refuses a scope because the pages source declares no scope key", async () => {
+    const fake = createFakeTools({ workspaces: WORKSPACES })
+    const handler = eventsHandler(createProvider({ tool: fake.tool, mcp: fake.mcp, owned: () => true }), identities(), () => NOW)
+    await expect(handler.run({ scope: { pages: ["p-work-1"] } }, methodCall("work"))).rejects.toSatisfy((error: unknown) => codeOf(error) === "INPUT_INVALID")
+    expect(fake.calls).toEqual([])
+  })
+
+  test("databases_read narrows a listing to the confirmed databases without querying a data source", async () => {
+    const { fake, handler } = databasesFor()
+    const byId = (await handler.run({ source: "databases", scope: { databases: ["p-work-3"] } }, methodCall("work"))) as {
+      data: { rows: Record<string, unknown>[] }
+    }
+    expect(byId.data.rows.map((row) => row["id"])).toEqual(["p-work-3"])
+    const byUrl = (await handler.run({ source: "databases", scope: { databases: ["https://app.notion.com/p/p-work-3"] } }, methodCall("work"))) as {
+      data: { rows: Record<string, unknown>[] }
+    }
+    expect(byUrl.data.rows.map((row) => row["id"])).toEqual(["p-work-3"])
+    const none = (await handler.run({ source: "databases", scope: { databases: ["p-other"] } }, methodCall("work"))) as {
+      data: { rows: unknown[] }
+    }
+    expect(none.data.rows).toEqual([])
+    expect(fake.calls.every((call) => call.tool === "notion-search")).toBe(true)
+  })
+
+  test("databases_read refuses an out-of-scope database before any provider call, and refuses empty or unknown scopes", async () => {
+    const { fake, handler } = databasesFor()
+    const denied = (error: unknown) => codeOf(error) === "PERMISSION_DENIED"
+    await expect(handler.run({ database: "collection://tracker", scope: { databases: ["p-work-3"] } }, methodCall("work"))).rejects.toSatisfy(denied)
+    expect(fake.calls).toEqual([])
+
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+    for (const scope of [{}, { other: "x" }, { databases: [] }, { databases: "" }, { databases: "" as unknown }, { databases: [""] }, { databases: "collection://tracker" }]) {
+      await expect(handler.run({ database: "collection://tracker", scope }, methodCall("work"))).rejects.toSatisfy(invalid)
+    }
+    expect(fake.calls).toEqual([])
+  })
+
+  test("databases_read refuses a whitespace database instead of treating it as an absent selector", async () => {
+    const { fake, handler } = databasesFor()
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+    await expect(handler.run({ database: "   " }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ database: "   ", scope: { databases: ["p-work-3"] } }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ database: 7 }, methodCall("work"))).rejects.toSatisfy(invalid)
+    expect(fake.calls).toEqual([])
+  })
+
+  test("databases_read accepts exact long data source URLs over 200 characters and matches id and URL aliases", async () => {
+    const longId = "0123456789abcdef0123456789abcdef"
+    const longUrl = `https://www.notion.so/workspace/${"Queue-migration-notes-".repeat(10)}${longId}`
+    expect(longUrl.length).toBeGreaterThan(200)
+    const workspaces = {
+      work: {
+        ...WORKSPACES.work,
+        pages: [
+          { id: longId, type: "database" as const, title: "Long URL tracker", edited_at: "2026-11-17T16:00:00.000Z", edited_by: "u-other", created_by: "u-other", url: longUrl },
+          ...WORKSPACES.work.pages,
+        ],
+        rows: { ...WORKSPACES.work.rows, [longUrl]: [{ id: "row-long", properties: { Name: { title: [{ plain_text: "Long source" }] } } }] },
+      },
+    }
+    const { fake, handler } = databasesFor(workspaces)
+    const listedById = (await handler.run({ source: "databases", scope: { databases: ["p-work-3"] } }, methodCall("work"))) as { data: { rows: Record<string, unknown>[] } }
+    expect(listedById.data.rows.map((row) => row["id"])).toEqual(["p-work-3"])
+    const listedByUrl = (await handler.run({ source: "databases", scope: { databases: ["https://app.notion.com/p/p-work-3"] } }, methodCall("work"))) as { data: { rows: Record<string, unknown>[] } }
+    expect(listedByUrl.data.rows.map((row) => row["id"])).toEqual(["p-work-3"])
+    const listedLong = (await handler.run({ source: "databases", scope: { databases: [longUrl] } }, methodCall("work"))) as { data: { rows: Record<string, unknown>[] } }
+    expect(listedLong.data.rows.map((row) => row["id"])).toEqual([longId])
+    const rows = (await handler.run({ source: "databases", database: longUrl, limit: 1, scope: { databases: [longUrl] } }, methodCall("work"))) as { data: { rows: Record<string, unknown>[] } }
+    expect(rows.data.rows).toHaveLength(1)
+    expect(fake.calls.at(-1)?.input).toEqual({ data: { mode: "rows", data_source_url: longUrl, limit: 1 } })
+  })
+
+  test("databases_read queries a database within its restricted scope and accepts a single value or a list", async () => {
+    const { fake, handler } = databasesFor()
+    const answer = (await handler.run(
+      { source: "databases", database: "collection://tracker", limit: 1, scope: { databases: ["collection://tracker", "p-work-3"] } },
+      methodCall("work"),
+    )) as { data: { rows: Record<string, unknown>[]; truncated?: boolean } }
+    expect(answer.data.rows).toHaveLength(1)
+    expect(answer.data.truncated).toBe(true)
+    expect(fake.calls.map((call) => call.tool)).toEqual(["notion-query-data-sources"])
+    expect(fake.calls[0]?.input).toEqual({ data: { mode: "rows", data_source_url: "collection://tracker", limit: 1 } })
   })
 })

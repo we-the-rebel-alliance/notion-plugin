@@ -7,11 +7,11 @@ import { SOURCE as DATABASES } from "./databases.ts"
 import { SOURCE as PAGES } from "./events.ts"
 
 /** Every source this plugin declares, in the manifest's order; a probe names one of them and answers it. */
-export const SOURCES: readonly string[] = [PAGES, CALENDAR, DATABASES]
+const SOURCES: readonly string[] = [PAGES, CALENDAR, DATABASES]
 
 const PROBE_DESCRIPTION =
-  "For a consumer binding one of Notion's sources, not for answering questions: who is signed in to an account, from one notion-get-self read, and nothing else. " +
-  "It answers the source it was asked about, with the owner and the workspace as an organisation; no page, database or calendar content is read."
+  "For a consumer binding one of Notion's sources, not for answering questions: read the signed-in owner and workspace for one alias from one notion-get-self call and no content. " +
+  "Inputs: source (pages, calendar or databases; default pages), account when several aliases are set."
 
 const PROBE_INPUT = {
   type: "object",

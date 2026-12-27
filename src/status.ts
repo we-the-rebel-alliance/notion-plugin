@@ -16,7 +16,7 @@ export function registerStatusCommand(
       description: "Show Notion's state, accounts and the next step",
       execute: async ({ sessionID }) => {
         const text = await read().then(formatStatus, (error: unknown) => {
-          const reason = redactReason(error instanceof Error ? error.message : String(error)).slice(0, 200)
+          const reason = redactReason(error instanceof Error ? error.message : String(error))
           return `UNAVAILABLE: Could not read Notion's status (${reason}). Next step: restart OpenCode, then run /notion again.`
         })
         await ctx.session.synthetic({ sessionID, text, description: "Notion status", resume: false })

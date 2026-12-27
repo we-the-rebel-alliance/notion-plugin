@@ -41,7 +41,7 @@ export function accountsListHandler(deps: {
   readonly identities: Identities
 }): MethodHandler {
   return {
-    description: "List every signed-in Notion account alias with its user id, name, workspace and active state.",
+    description: "List every signed-in Notion account alias (no account input) with user id, name, workspace and active state, omitting signed-out aliases. Not for reading Notion content.",
     input: EMPTY,
     output: ACCOUNTS_LIST_OUTPUT,
     async run(_input, call) {
@@ -50,7 +50,8 @@ export function accountsListHandler(deps: {
       const accounts: Array<Record<string, unknown>> = []
       for (const alias of deps.aliases) {
         const server = byName.get(accountName("notion", alias))
-        if (server !== undefined && server.status.status !== "connected") continue
+        const serverState = server === undefined ? undefined : (server.status as { status?: unknown } | undefined)?.status
+        if (server !== undefined && typeof serverState === "string" && serverState !== "connected") continue
         try {
           const identity = await deps.identities.resolve(alias, () => deps.provider.reader(alias, call).identity())
           accounts.push({

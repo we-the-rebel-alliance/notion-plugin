@@ -1,6 +1,6 @@
 import type { ProviderOptions } from "../../src/provider/notion.ts"
 
-export interface FakePage {
+interface FakePage {
   readonly id: string
   readonly type: "page" | "database"
   readonly title: string
@@ -22,10 +22,19 @@ export interface FakeEvent {
   readonly location?: string
   readonly joinUrl?: string
   readonly url?: string
+  readonly attendees?: readonly { readonly email: string; readonly displayName?: string; readonly isOptional?: boolean }[]
+}
+
+/** One calendar a fake account can list, with the default marker the preview resolves. */
+interface FakeCalendar {
+  readonly accountId: string
+  readonly calendarId: string
+  readonly summary?: string
+  readonly primary?: boolean
 }
 
 /** One row of a fake data source, as `notion-query-data-sources` answers a rows read. A row may omit its id, as a real answer can. */
-export interface FakeRow {
+interface FakeRow {
   readonly id?: string
   readonly url?: string
   readonly properties: Readonly<Record<string, unknown>>
@@ -42,18 +51,25 @@ export interface FakeWorkspace {
   readonly failure?: string
   /** Add one result that cannot be placed in time, to prove the page's gap. */
   readonly malformed?: boolean
-  /** The events a calendar read answers, and the rows a data source read answers. */
+  /** The events a calendar read answers, its calendars list and the rows a data source read answers. */
   readonly events?: readonly FakeEvent[]
+  /** Override the calendar list-events answer, or make that read fail like Notion's own error. */
+  readonly eventsAnswer?: unknown
+  readonly eventsFailure?: string
+  /** Override the calendar list-calendars answer, or make that read fail like Notion's own error. */
+  readonly calendarsAnswer?: unknown
+  readonly calendarsFailure?: string
+  readonly calendars?: readonly FakeCalendar[]
   readonly rows?: Readonly<Record<string, readonly FakeRow[]>>
   /** The tools a write answers as Notion's own failure; a tool named here refuses. */
   readonly writeFailure?: Readonly<Record<string, string>>
 }
 
-export interface FakeOptions {
+interface FakeOptions {
   readonly workspaces: Readonly<Record<string, FakeWorkspace>>
 }
 
-export interface ToolCall {
+interface ToolCall {
   readonly alias: string
   readonly tool: string
   readonly input: unknown
@@ -124,9 +140,9 @@ function writeAnswer(tool: string, input: Record<string, unknown>): unknown {
   if (tool === "notion-create-comment") return { object: "comment", id: "comment-1", page_id: input["page_id"], markdown: input["markdown"] }
   if (tool === "notion-create-pages") {
     const pages = Array.isArray(input["pages"]) ? input["pages"] : []
-    return { object: "list", results: pages.map((_page, index) => ({ object: "page", id: `page-new-${index + 1}`, url: `https://app.notion.com/p/page-new-${index + 1}` })) }
+    return { pages: pages.map((_page, index) => ({ id: `page-new-${index + 1}`, url: `https://app.notion.com/p/page-new-${index + 1}`, properties: {} })) }
   }
-  if (tool === "notion-update-page") return { object: "page", id: input["page_id"], command: input["command"], updated: true }
+  if (tool === "notion-update-page") return { page_id: input["page_id"] }
   if (tool === "notion-delete-pages") {
     const ids = Array.isArray(input["page_ids"]) ? input["page_ids"] : []
     return { object: "list", trashed: ids.map((id) => ({ id, in_trash: true })) }
@@ -141,7 +157,7 @@ function writeAnswer(tool: string, input: Record<string, unknown>): unknown {
     return { updates: updates.map((update, index) => ({ eventId: fixEvent(update)?.eventId ?? `event-new-${index + 1}`, status: "updated" })) }
   }
   const events = Array.isArray(input["events"]) ? input["events"] : []
-  return { events: events.map((_event, index) => ({ eventId: `event-new-${index + 1}`, status: "cancelled" })) }
+  return { events: events.map((event, index) => ({ eventId: (record(event) && typeof event["eventId"] === "string" ? event["eventId"] : `event-new-${index + 1}`), status: "cancelled" })) }
 }
 
 /**
@@ -219,10 +235,22 @@ export function createFakeTools(options: FakeOptions): FakeTools {
       },
     })
     entries.push({
+      id: `${server}_notion-calendar-list-calendars`,
+      name: "notion-calendar-list-calendars",
+      execute: async (input) => {
+        calls.push({ alias, tool: "notion-calendar-list-calendars", input })
+        if (workspace.calendarsFailure !== undefined) throw fail("notion-calendar-list-calendars", workspace.calendarsFailure)
+        if (workspace.calendarsAnswer !== undefined) return { output: workspace.calendarsAnswer }
+        return { output: { calendars: (workspace.calendars ?? []).map((calendar) => ({ ...calendar })) } }
+      },
+    })
+    entries.push({
       id: `${server}_notion-calendar-list-events`,
       name: "notion-calendar-list-events",
       execute: async (input) => {
         calls.push({ alias, tool: "notion-calendar-list-events", input })
+        if (workspace.eventsFailure !== undefined) throw fail("notion-calendar-list-events", workspace.eventsFailure)
+        if (workspace.eventsAnswer !== undefined) return { output: workspace.eventsAnswer }
         const range = record(input) ? input : {}
         const from = typeof range["timeMin"] === "string" ? Date.parse(range["timeMin"]) : Number.NEGATIVE_INFINITY
         const to = typeof range["timeMax"] === "string" ? Date.parse(range["timeMax"]) : Number.POSITIVE_INFINITY
@@ -240,6 +268,7 @@ export function createFakeTools(options: FakeOptions): FakeTools {
             ...(event.location === undefined ? {} : { location: event.location }),
             ...(event.joinUrl === undefined ? {} : { conferenceUrl: event.joinUrl }),
             ...(event.url === undefined ? {} : { htmlLink: event.url }),
+            attendees: (event.attendees ?? []).map((attendee) => ({ ...attendee })),
           }))
         return { output: { events } }
       },

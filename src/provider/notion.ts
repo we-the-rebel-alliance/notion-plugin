@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto"
 import type { Plugin } from "@opencode/plugin"
 import { accountName, redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { toolAction } from "@we-the-rebel-alliance/plugin-contract/access"
 import type { Owner } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import type { McpActionAllowance } from "@we-the-rebel-alliance/plugin-contract/register"
 
 /** The identity read, and the search the listing reads. */
 const SELF_TOOL = "notion-get-self"
@@ -15,7 +17,7 @@ const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?
 const OWNER_LABEL_MAX = 200
 
 /** The call facts the provider passes to OpenCode's MCP tool executor. */
-export interface CallContext {
+interface CallContext {
   readonly sessionID: string
   readonly agent: string
   readonly messageID: string
@@ -66,15 +68,28 @@ export interface Identity {
   readonly workspace?: { readonly id: string; readonly label: string }
 }
 
+/**
+ * The exact resolved identity instance a cursor or plan is bound to: the workspace-specific issuer evidence this
+ * connector has (or the provider's own namespace when no workspace is named) and the exact provider subject bytes.
+ * Host-credential issuer verification remains the host/contract boundary; this tuple never widens authority.
+ */
+export function identityInstance(identity: Identity): { readonly issuer: string; readonly subject: string } {
+  return {
+    issuer: identity.workspace === undefined ? "notion" : `notion-workspace:${identity.workspace.id}`,
+    subject: identity.owner.id,
+  }
+}
+
 /** One alias's transport, as a handler uses it. Every call goes through the same MCP tool list. */
 export interface NotionReader {
   identity(): Promise<Identity>
   search(request: SearchRequest): Promise<Searched>
   /**
    * One tool of the alias's server, by the vendor's own name, answered as its structured output or its JSON text. A
-   * preview never calls it; a commit does, with the input its plan recorded.
+   * preview never calls it; a commit does, with the input its plan recorded. A write failure is reported as an
+   * uncertain outcome, because the vendor may have applied it before its answer was lost.
    */
-  call(tool: string, input: Readonly<Record<string, unknown>>): Promise<unknown>
+  call(tool: string, input: Readonly<Record<string, unknown>>, mode?: "read" | "write"): Promise<unknown>
 }
 
 /** The provider a handler is built with. */
@@ -91,6 +106,8 @@ export interface ProviderOptions {
   readonly mcp: Pick<Plugin.Context["mcp"], "list">
   /** False for an alias whose server is not this plugin's, such as the user's own `notion` at another URL. */
   readonly owned: (alias: string) => boolean
+  /** Shared allowance that admits one fresh inner call id for a declared action commit. */
+  readonly allowance?: McpActionAllowance | undefined
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -159,14 +176,32 @@ const planMissing = () =>
 const unreadable = (what: string) =>
   failure("UNAVAILABLE", `Notion's notion-search ${what}`, "Call events_list again with the same cursor; if it keeps failing, run /notion status.")
 
-/** Notion's own failure, as the contract's code. A permission refusal is a `Tool.Error` that carries a cause. */
-function readFailed(tool: string, reason: string): ProviderError {
+/**
+ * Notion's own failure, as the contract's code. A read may be retried after waiting; a write that failed after dispatch
+ * is an uncertain outcome, so its next step asks the person to inspect Notion before planning another change. A
+ * permission refusal is a `Tool.Error` that carries a cause.
+ */
+function upstreamFailed(tool: string, reason: string, mode: "read" | "write" = "read"): ProviderError {
   const limited = /rate[_ ]limited/i.test(reason)
   const seconds = Number(/retry_after_seconds\D{0,4}(\d{1,5})/i.exec(reason)?.[1])
   if (limited) {
-    return failure("RATE_LIMITED", `Notion's ${tool} answered rate_limited`, "Wait, then call it again with the same input; make fewer calls at once.", Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined)
+    return failure(
+      "RATE_LIMITED",
+      `Notion's ${tool} answered rate_limited`,
+      mode === "write"
+        ? "Wait, then check in Notion whether the change was applied before planning another change; do not repeat the write automatically."
+        : "Wait, then call it again with the same input; make fewer calls at once.",
+      Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined,
+    )
   }
-  return failure("UNAVAILABLE", `Notion's ${tool} failed: ${cut(redactReason(reason), 200)}`, "Call the method again; if it keeps failing, run /notion status.")
+  if (mode === "write") {
+    return failure(
+      "UNAVAILABLE",
+      `Notion's ${tool} failed after the request may have reached Notion: ${redactReason(reason)}`,
+      "Check the page, database or event in Notion to see whether the change was applied before planning another change; do not repeat the write automatically, then run /notion status if it keeps failing.",
+    )
+  }
+  return failure("UNAVAILABLE", `Notion's ${tool} failed: ${redactReason(reason)}`, "Call the method again; if it keeps failing, run /notion status.")
 }
 
 /** The server's state when a Notion tool is not listed, as the contract's code and a next step. */
@@ -179,22 +214,69 @@ function connectionFailure(status: string | undefined, tool: string, alias: stri
   return failure("UNAVAILABLE", `The Notion server for ${alias} ${state}`, "Run /notion status, follow its next step, then call the method again.")
 }
 
-/** A tool's answer: its structured output, or the JSON its text holds. Undefined when it is neither. */
-export function answerOf(result: { readonly output?: unknown; readonly content?: unknown }): unknown {
-  if (record(result.output)) return result.output
-  const text =
-    typeof result.output === "string"
-      ? result.output
-      : typeof result.content === "string"
-        ? result.content
-        : Array.isArray(result.content)
-          ? result.content.flatMap((part) => (record(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [])).join("\n")
-          : ""
+/** Structural equality for JSON values: object key order is ignored, array order is not. */
+function sameJson(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    return left.every((value, index) => sameJson(value, right[index]))
+  }
+  if (record(left) && record(right)) {
+    const leftKeys = Object.keys(left)
+    const rightKeys = Object.keys(right)
+    if (leftKeys.length !== rightKeys.length) return false
+    return leftKeys.every((key) => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
+  }
+  return false
+}
+
+function parsedText(text: string): { readonly ok: true; readonly value: unknown } | { readonly ok: false } {
   try {
-    return JSON.parse(text) as unknown
+    return { ok: true, value: JSON.parse(text) as unknown }
   } catch {
+    return { ok: false }
+  }
+}
+
+/**
+ * A tool's answer: its structured output (`output` or MCP `structuredContent`), or the JSON its text holds. When both
+ * structured output and text are present they must agree; an empty, error, malformed or inconsistent answer is
+ * undefined, so a write becomes an explicit uncertain outcome rather than a claimed success.
+ */
+export function answerOf(result: unknown): unknown {
+  if (!record(result)) return undefined
+  if (result["isError"] === true) return undefined
+  const output = result["output"]
+  const outputStructured = output !== undefined && output !== null && typeof output !== "string" ? output : undefined
+  const structuredContent = result["structuredContent"]
+  if (outputStructured !== undefined && structuredContent !== undefined && !sameJson(outputStructured, structuredContent)) {
     return undefined
   }
+  const payload = structuredContent !== undefined ? structuredContent : outputStructured
+  const contentText =
+    typeof result["content"] === "string"
+      ? result["content"]
+      : Array.isArray(result["content"])
+        ? result["content"].flatMap((part) => (record(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [])).join("\n")
+        : ""
+  const outputText = typeof output === "string" ? output : ""
+  if (payload !== undefined) {
+    for (const text of [contentText, outputText]) {
+      if (text.trim() === "") continue
+      const parsed = parsedText(text)
+      if (!parsed.ok || !sameJson(parsed.value, payload)) return undefined
+    }
+    return payload
+  }
+  const texts = [outputText, contentText].filter((text) => text.trim() !== "")
+  if (texts.length === 0) return undefined
+  const parsed = texts.map(parsedText)
+  const first = parsed[0]!
+  if (!first.ok) return undefined
+  for (const other of parsed.slice(1)) {
+    if (!other.ok || !sameJson(first.value, other.value)) return undefined
+  }
+  return first.value
 }
 
 /**
@@ -208,10 +290,10 @@ function identityOf(answer: unknown): Identity | undefined {
   if (typeof id !== "string" || !ID.test(id)) return undefined
   const named = typeof user["name"] === "string" ? oneLine(user["name"]) : ""
   const workspace = record(answer["workspace"]) ? answer["workspace"] : undefined
-  const workspaceId = workspace !== undefined && typeof workspace["id"] === "string" && ID.test(workspace["id"]) ? workspace["id"].toLowerCase() : undefined
+  const workspaceId = workspace !== undefined && typeof workspace["id"] === "string" && ID.test(workspace["id"]) ? workspace["id"] : undefined
   const workspaceName = workspace !== undefined && typeof workspace["name"] === "string" ? oneLine(workspace["name"]) : ""
   return {
-    owner: { id: `notion:${id.toLowerCase()}`, label: cut(named || id, OWNER_LABEL_MAX) },
+    owner: { id: `notion:${id}`, label: cut(named || id, OWNER_LABEL_MAX) },
     ...(workspaceId === undefined ? {} : { workspace: { id: workspaceId, label: cut(workspaceName || workspaceId, OWNER_LABEL_MAX) } }),
   }
 }
@@ -271,7 +353,7 @@ export function createProvider(options: ProviderOptions): NotionProvider {
       const list = () => (tools ??= options.tool.list())
       const server = accountName("notion", alias)
 
-      const run = async (tool: string, input: Record<string, unknown>): Promise<unknown> => {
+      const run = async (tool: string, input: Record<string, unknown>, mode: "read" | "write" = "read"): Promise<unknown> => {
         call.signal.throwIfAborted()
         if (!options.owned(alias)) throw serverConflict()
         const entries = await list()
@@ -281,14 +363,22 @@ export function createProvider(options: ProviderOptions): NotionProvider {
           const state = (await options.mcp.list()).data.find((candidate) => candidate.name === server)?.status
           throw connectionFailure(state?.status, tool, alias)
         }
+        const innerId = `call_${randomUUID()}`
+        const release = options.allowance?.dispatch(innerId, name)
         try {
-          const result: HostResult = await entry.execute(input as never, call as never)
-          return answerOf(result)
+          const result: HostResult = await entry.execute(input as never, { ...call, id: innerId } as never)
+          const answer = answerOf(result)
+          if (mode === "write" && answer === undefined) {
+            throw upstreamFailed(tool, "returned an empty, error or unreadable result", "write")
+          }
+          return answer
         } catch (error) {
           if (!options.owned(alias)) throw serverConflict()
           if (permission(error)) throw failure("PERMISSION_DENIED", `The ${alias} account may not read ${tool}`, "Ask the person to allow this account's Notion tool, then call the method again.")
-          if (upstream(error)) throw readFailed(tool, error.message)
+          if (upstream(error)) throw upstreamFailed(tool, error.message, mode)
           throw error
+        } finally {
+          release?.()
         }
       }
 
@@ -302,8 +392,8 @@ export function createProvider(options: ProviderOptions): NotionProvider {
         async search(request) {
           return readSearch(await run(SEARCH_TOOL, request as unknown as Record<string, unknown>), request.sort === "last_edited")
         },
-        async call(tool, input) {
-          return run(tool, input as Record<string, unknown>)
+        async call(tool, input, mode) {
+          return run(tool, input as Record<string, unknown>, mode)
         },
       }
     },

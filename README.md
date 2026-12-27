@@ -51,7 +51,7 @@ OpenCode, and for teams whose agents read and change their workspace.
 - Follows the pages and databases an account created or edited as a cursor-based feed an automation can read.
 - Reads one window of the account's Notion calendars as an agenda, and a database's rows as a table.
 - Offers eight typed actions, from a comment to a calendar cancellation, each previewed and then committed by its
-  single-use plan, with the effect it really has: notify, local or irreversible.
+  single-use plan, with the effects it really has: local, notify or irreversible.
 - Shows every alias, its state and one next step in one place: the `/notion` command and the `status` tool.
 - Keeps reads and changes apart: reads run at every access level, changes ask or are off.
 - Ships two skills, `notion` and `notion-write`, that tell the agent which tool to reach for and how to change a page.
@@ -60,23 +60,23 @@ OpenCode, and for teams whose agents read and change their workspace.
 
 - **For:** people and teams who work in Notion from an OpenCode agent. Each account alias gets its own Notion MCP
   server and sign-in, so an agent can reach two workspaces without one alias's credential reaching the other's tools.
-- **Not for:** a shared memory across sessions and services: the recall service in `memory`, through `memory-plugin`,
-  owns that. It is not a Notion client of its own either; Notion's MCP server owns its tools, scope and sign-in.
-- **Publishes:** GitHub releases tagged `v<version>`, currently `v0.0.12`, with the packed tarball
+- **Not for:** a shared memory across sessions and services: a separate shared recall service owns that. It is not a
+  Notion client of its own either; Notion's MCP server owns its tools, scope and sign-in.
+- **Publishes:** GitHub releases tagged `v<version>`, with the packed tarball
   `we-the-rebel-alliance-notion-plugin-<version>.tgz` (the committed `dist/index.js`, its capability manifest at wire
-  version 1 and the tested host range `>=2.5.1 <2.7.0`), the `conformance.json` report from `plugin-kit check --json`
-  and `SHA256SUMS` for both. No npm package is published.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.0.0-beta`, pinned by tag in `package.json` and by commit
-  `06404083bb6a9f201e05c95410afefcbee0ca570` in `package-lock.json`; OpenCode's plugin API `2.6.4`; and Notion's MCP
-  server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves without a version to
-  pin.
+  version 2 and OpenCode `2.6.7` as the supported beta target with `tested` empty pending release qualification, other
+  versions starting with untested status and refusing only when a required API is missing), the
+  `conformance.json` report from `plugin-kit check --json` and `SHA256SUMS` for both. No npm package is published.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.0.0-beta.1`, at commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`; OpenCode's plugin API `2.6.7`;
+  and Notion's MCP server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves
+  without a version to pin.
 - **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode. `deploy` does not run it.
 
 ### Connection display
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.1/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
@@ -91,22 +91,34 @@ Show only the scopes the current connection requests, then the scopes the provid
   first, one event per page at its last edit, with no page content.
 - **Plan-aware.** The feed refuses a search whose plan dropped the last-edit sort or an author filter, rather than list
   pages in another order.
-- **Nothing stored.** OpenCode holds the sign-in; the plugin keeps only an alias's owner and workspace name in memory.
+- **No credentials stored.** OpenCode holds the sign-in; the plugin keeps an alias's owner and workspace name in memory,
+  and action previews are saved locally in `opencode/plugin-data/notion/execution.sqlite` with no token (see
+  [Security](docs/security.md)).
 - **Untrusted by default.** Every page and probe answer carries `trust: "untrusted"`, and Notion's text never becomes an
   instruction or a status line.
-- **A tested host.** The plugin runs on OpenCode 2.6.4, and a release outside `>=2.5.1 <2.7.0` is refused with
-  `HOST_UNTESTED`.
+- **One supported beta host.** OpenCode `2.6.7` is the supported beta target with `tested` empty pending release
+  qualification; other versions start and report that version as untested, refusing only when a required API is missing.
+- **Bounded reads.** The calendar snapshot publishes trusted relative `from` and `to` params and an authority-bound
+  `time_zone` param (default `UTC`); the databases snapshot publishes `database` and `limit` params bound to host
+  capabilities, an opaque `databases` scope array of exact data source ids or URLs (including URLs over 200
+  characters), and explicit whole-source consent for a whole listing. A restricted scope filters a listing to matching
+  ids or URLs and refuses an out-of-scope selector before any provider call. Every source is personal, categorised and
+  advertises its real bus signal. The plugin enforces local handler bounds and any supplied scope; a host read policy
+  checks the declared capabilities, and on stock OpenCode commits ask through `ctx.permission.assert` and run through
+  the plugin-local single-use journal, while a host-supplied grant that fails verification still fails closed.
 
 ## 30-second start
 
-OpenCode `>=2.5.1 <2.7.0`, and a Notion account.
+OpenCode `2.6.7` and a Notion account.
+
+Install `v0.0.0-beta`:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.12
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta
 ```
 
-The current release is `v0.0.12`; a later release pins its own tag. Start a new session, run `/connect`, choose **Notion**,
-and ask the agent to call the plugin's `status` tool. It reports each alias, its state and one next step.
+Start a new session, run `/connect`, choose **Notion**, and ask the agent to call the plugin's `status` tool. It
+reports each alias, its MCP server, its state and one next step.
 [Quick start](docs/getting-started/quickstart.md) reads a page and a page of edits.
 
 ## Documentation
@@ -139,12 +151,8 @@ python3 -m venv .cache/docs-venv
 
 ## Release
 
-A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`, with the version and the changelog
-section. Once it is merged and CI passed, `npx plugin-kit release 0.0.x` writes the tag and the owner pushes it. The
-Release workflow checks that the tag names the version, runs the gate and publishes a GitHub release with the packed
-tarball, the conformance report and `SHA256SUMS`. A host installs it as
-`github:we-the-rebel-alliance/notion-plugin#v<version>`. The steps are in
-[Release](docs/development/release.md).
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`release.yml`. The release steps are in [Release](docs/development/release.md).
 
 ## Licence
 
@@ -165,22 +173,22 @@ The plugin's contract surface, generated from `package.json`.
 | `events_list` | read | optional | `notion-get-self`, `notion-search` |
 | `plan_revoke` | read | optional | none |
 | `revoke` | write | optional | none |
-| `plan_comment` | read | optional | none |
-| `commit_comment` | send | optional | `notion-create-comment` |
-| `plan_page_create` | read | optional | none |
-| `commit_page_create` | write | optional | `notion-create-pages` |
-| `plan_page_update` | read | optional | none |
-| `commit_page_update` | write | optional | `notion-update-page` |
-| `plan_page_delete` | read | optional | none |
-| `commit_page_delete` | delete | optional | `notion-delete-pages` |
-| `plan_meeting_note_create` | read | optional | none |
-| `commit_meeting_note_create` | write | optional | `notion-create-meeting-note` |
-| `plan_calendar_create` | read | optional | none |
-| `commit_calendar_create` | send | optional | `notion-calendar-create-events` |
-| `plan_calendar_update` | read | optional | none |
-| `commit_calendar_update` | send | optional | `notion-calendar-update-events` |
-| `plan_calendar_cancel` | read | optional | none |
-| `commit_calendar_cancel` | delete | optional | `notion-calendar-cancel-events` |
+| `plan_comment` | read | optional | `notion-get-self` |
+| `commit_comment` | send | optional | `notion-get-self`, `notion-create-comment` |
+| `plan_page_create` | read | optional | `notion-get-self` |
+| `commit_page_create` | write | optional | `notion-get-self`, `notion-create-pages` |
+| `plan_page_update` | read | optional | `notion-get-self` |
+| `commit_page_update` | write | optional | `notion-get-self`, `notion-update-page` |
+| `plan_page_delete` | read | optional | `notion-get-self` |
+| `commit_page_delete` | delete | optional | `notion-get-self`, `notion-delete-pages` |
+| `plan_meeting_note_create` | read | optional | `notion-get-self` |
+| `commit_meeting_note_create` | write | optional | `notion-get-self`, `notion-create-meeting-note` |
+| `plan_calendar_create` | read | optional | `notion-get-self`, `notion-calendar-list-calendars` |
+| `commit_calendar_create` | send | optional | `notion-get-self`, `notion-calendar-list-calendars`, `notion-calendar-create-events` |
+| `plan_calendar_update` | read | optional | `notion-get-self`, `notion-calendar-list-events` |
+| `commit_calendar_update` | send | optional | `notion-get-self`, `notion-calendar-list-events`, `notion-calendar-update-events` |
+| `plan_calendar_cancel` | read | optional | `notion-get-self`, `notion-calendar-list-events` |
+| `commit_calendar_cancel` | delete | optional | `notion-get-self`, `notion-calendar-list-events`, `notion-calendar-cancel-events` |
 | `calendar_agenda` | read | optional | `notion-calendar-list-events` |
 | `databases_read` | read | optional | `notion-query-data-sources`, `notion-search` |
 | `mcp:notion-ai-search` | read | none | none |
@@ -265,15 +273,15 @@ The plugin's contract surface, generated from `package.json`.
 
 ### Sources
 
-| Source | Kind | Reads or output | Method | Cost |
-|---|---|---|---|---|
-| `notion.pages` | events | `doc` | `events_list` | free |
-| `notion.calendar` | snapshot | `agenda` | `calendar_agenda` | free |
-| `notion.databases` | snapshot | `table` | `databases_read` | free |
+| Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
+|---|---|---|---|---|---|---|---|
+| `notion.pages` | events | `doc` | `events_list` | document | true | `notion-get-self`, `notion-search` | free |
+| `notion.calendar` | snapshot | `agenda` | `calendar_agenda` | calendar | true | `notion-calendar-list-events` | free |
+| `notion.databases` | snapshot | `table` | `databases_read` | document | true | `notion-query-data-sources`, `notion-search` | free |
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
+| Action | Effects | Preview | Commit |
 |---|---|---|---|
 | `notion.revoke` | local | `plan_revoke` | `revoke` |
 | `notion.comment` | notify | `plan_comment` | `commit_comment` |

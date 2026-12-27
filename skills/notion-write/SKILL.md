@@ -1,6 +1,6 @@
 ---
 name: notion-write
-description: "Load before a Notion change: create or edit a page, database or view, comment, suggested edit, file, calendar event, move, duplicate, restore or delete. Plan the change first, then commit its planId; every change reaches Notion through the signed-in account, and some notify other people."
+description: "Load before a Notion change: create or edit a page, database or view, comment, suggested edit, file, calendar event, move, duplicate, restore or delete. Plan typed actions before commit; pass-through writes follow the session ask. Not for other document, calendar, chat or issue services."
 ---
 # Changes in Notion
 
@@ -9,22 +9,33 @@ person asked for it.
 
 ## Confirm what it changes
 
-For the eight actions this plugin owns, plan first: call `plan_<name>`, show its `changes` and `reaches`, and commit
-its `planId` only once the person agrees. The plan writes nothing. For any other write, write one sentence in your reply
-naming the page, database or event, what the call changes, and whom it reaches; the call follows in the same turn.
+For the eight typed change actions this plugin owns, plan first: call `plan_<name>`, show its `changes`, `reaches` and
+the reviewed `output` summary and input, and commit its `planId` only once the person agrees. The plan is read-only: it resolves an
+omitted default calendar and existing calendar event attendees with read-only calls, binds the verified alias
+identity/workspace/user, and writes nothing. For any other write, write one sentence in your reply naming the page,
+database or event, what the call changes, and whom it reaches; the call follows in the same turn. For an action-backed
+vendor tool, the vendor's own tool asks every time; the action shows more before you decide. `read-only` still refuses
+mutating tools, and `ask-changes` asks first. `notion-update-data-source` with `in_trash: true`, `DROP COLUMN`,
+`ALTER COLUMN` or a `null` property, and `notion-update-folder` with `command: "remove_files"`, ask every time.
 
 - A content, property or view change reaches everyone who can see the page or database.
 - `tools["notion-work"]["notion-move-pages"]` changes who inherits access: people can gain or lose it.
 - A comment or suggested edit that mentions someone notifies them.
-- A calendar create, update or cancel may notify attendees.
+- A calendar update or cancel resolves the event's existing attendees and names them, with new invitees and the event
+  and calendar parties, in the preview. The existing attendee list must be authoritative and complete: missing, null,
+  partial, paginated or unknown calendar answers are refused. A calendar-create event with no calendar resolves the real
+  default calendar from a complete, unfailed calendar list with unambiguous IDs and default markers before consent; a
+  paginated, partial, ambiguous, conflicting or unknown calendar list is refused rather than guessing a default. A
+  preview over 20 affected parties is refused rather than trimmed.
 - A delete is Trash, not an erasure, and it removes the item for everyone who could see it.
 
-`access: "all"` allows the call; `ask-changes` prompts the person first; `read-only` refuses it. A declined call changes
-nothing: say so and offer a draft or a retry, never a workaround.
+`access: "all"` allows the call; `ask-changes` prompts the person first; `read-only` refuses it. Confirmation comes from
+the OpenCode permission ask in the session; this plugin does not wire a host action-grant verifier. A declined call
+changes nothing: say so and offer a draft or a retry, never a workaround.
 
 ## Planned actions
 
-| Action | Plan, then commit | Effect |
+| Action | Plan, then commit | Effects |
 | --- | --- | --- |
 | `notion.comment` | `plan_comment`, `commit_comment` | notify |
 | `notion.page-create` | `plan_page_create`, `commit_page_create` | notify |
@@ -35,12 +46,22 @@ nothing: say so and offer a draft or a retry, never a workaround.
 | `notion.calendar-update` | `plan_calendar_update`, `commit_calendar_update` | notify |
 | `notion.calendar-cancel` | `plan_calendar_cancel`, `commit_calendar_cancel` | irreversible |
 
-A `planId` is single use. Never commit one twice, and never carry one to another account: it is refused.
+`notion.revoke` is the local sign-in action pair `plan_revoke` then `revoke`; it reads no Notion content and affects
+one alias. All actions declare `reversible: false`; do not promise an undo the plugin does not ship. A `planId` is single use and
+bound to the account, the verified alias instance/workspace/user and the reviewed vendor input. Preview and commit
+recheck the alias instance and identity around async lookups, including after calendar revalidation before dispatch.
+Never commit one twice, and never carry one to another account: it is refused. If the alias changes, or a resolved
+calendar target or existing event attendee set drifts, the commit refuses before any write: plan the change again and
+review it. If a commit fails or returns a malformed, partial, failed, ambiguous or unknown-status result, say the
+change may have reached Notion and check before planning another; never repeat it automatically. A successful commit
+answers a `trust: "untrusted"` result and emits `changed` for the capabilities it reaches; pass-through vendor writes
+emit no nudge from this plugin.
 
 ## Tools
 
-Every callable is per server: `tools["notion-work"]["notion-update-page"]` is `work`'s, and
-`tools["notion"]["notion-update-page"]` is `default`'s. Replace `notion-work` with the alias's server below.
+Every Notion vendor tool is per server: `tools["notion-work"]["notion-update-page"]` is `work`'s, and
+`tools["notion"]["notion-update-page"]` is `default`'s. Replace `notion-work` with the alias's server below. The
+plugin's own methods are under the `notion` namespace and take `account` when several aliases are configured.
 
 - Page text or properties: `tools["notion-work"]["notion-update-page"]`. A new page:
   `tools["notion-work"]["notion-create-pages"]`; a copy: `tools["notion-work"]["notion-duplicate-page"]`.

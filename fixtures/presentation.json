@@ -1,0 +1,58 @@
+{
+  "neutral": {
+    "stage": "review",
+    "account": "work",
+    "scopes": ["default"],
+    "providerBackground": "light",
+    "theme": "light"
+  },
+  "alternateBrand": {
+    "stage": "review",
+    "account": "work",
+    "scopes": ["default"],
+    "providerBackground": "dark",
+    "theme": "dark",
+    "brand": {
+      "name": "Sample Studio",
+      "accent": "#3454bc"
+    }
+  },
+  "requestedScopes": ["default", "default", "notion:example"],
+  "verifiedScopes": ["default"],
+  "target": {
+    "host": "host-a",
+    "subject": "person-work",
+    "workspace": "ws-work",
+    "provider": "notion",
+    "alias": "work",
+    "attempt": "attempt-1"
+  },
+  "observation": {
+    "state": "ready",
+    "grantedScopes": ["default"]
+  },
+  "wrongAccountObservation": {
+    "target": {
+      "host": "host-a",
+      "subject": "person-personal",
+      "workspace": "ws-personal",
+      "provider": "notion",
+      "alias": "work",
+      "attempt": "attempt-1"
+    },
+    "state": "ready",
+    "grantedScopes": ["default"]
+  },
+  "wrongAliasObservation": {
+    "target": {
+      "host": "host-a",
+      "subject": "person-work",
+      "workspace": "ws-work",
+      "provider": "notion",
+      "alias": "personal",
+      "attempt": "attempt-1"
+    },
+    "state": "ready",
+    "grantedScopes": ["default"]
+  }
+}

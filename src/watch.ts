@@ -3,13 +3,13 @@ import { accountName } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { AccountData } from "@we-the-rebel-alliance/plugin-contract/bus"
 
 /** The part of the plugin context the watcher reads: the MCP server list and the event stream. */
-export interface WatchContext {
+interface WatchContext {
   readonly mcp: Pick<Plugin.Context["mcp"], "list">
   readonly event: Pick<Plugin.Context["event"], "subscribe">
 }
 
 /** Emits one `account` nudge; the setup passes `registration.bus.emit`. */
-export type EmitAccount = (event: "account", data: AccountData) => Promise<unknown>
+type EmitAccount = (event: "account", data: AccountData) => Promise<unknown>
 
 const RESUBSCRIBE_MS = 5_000
 

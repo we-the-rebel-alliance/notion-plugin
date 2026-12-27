@@ -5,7 +5,8 @@ Read [AGENTS.md](AGENTS.md) first: it lists the repository rules and the layout.
 
 ## Set up
 
-Node.js 24 is required; the real host test uses `@opencode/sdk` 2.6.4, which needs it.
+Node.js 24 is required; the real host test uses `@opencode/sdk` 2.6.7, which needs it. The manifest targets exact
+OpenCode `2.6.7`; the beta tests must not call a real provider or account.
 
 ```sh
 npm ci --ignore-scripts
@@ -14,8 +15,8 @@ npm run check
 
 `npm run check` runs, in order: `biome lint`, `tsc`, the bundle and a `git diff --exit-code dist/`, `plugin-kit docs --check`, the unit, conformance and
 host suites, `plugin-kit check` (T0/T1, the doc file set, forbidden patterns and the bundled-kit check) and the pack
-suite. It stops at the first failure. Run one repository's full check at a time: the host and pack suites bind fixed
-ports.
+suite. It stops at the first failure. Run one repository's full check at a time; tests use loopback fixtures and
+temporary directories only.
 
 Shortcuts: `npm run typecheck`, `npm run bundle`, `npm test`, `npm run test:pack`, `npm run lint`, `npm run docs`.
 
@@ -59,6 +60,5 @@ and `personal`; it holds no real account, page or secret. `RECORD=1 npm test` wr
 
 ## Releases
 
-The lead cuts releases after merge with `npx plugin-kit release 0.0.12`; CI publishes the GitHub release on the tag. The
-workflow attaches the package tarball (`*.tgz`, which contains the committed `dist/`), `conformance.json` and
-`SHA256SUMS` with their pinned hashes. Do not tag or publish by hand.
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`release.yml` and attaches the packed tarball, `conformance.json` and `SHA256SUMS`. Nothing is published to npm.
