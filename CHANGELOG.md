@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.0-beta.5 (2026-12-27)
+
+- **Page update event binding:** `notion.page-update` no longer requires `command` in its input schema. When `command`
+  is omitted and `content` is supplied without another command's fields, `plan_page_update` defaults `command` to
+  `insert_content`, so event invocations using `promptField: "content"` validate and run cleanly. Explicit `command`
+  values keep their existing field checks.
+- **Page delete event binding:** `notion.page-delete` adds an optional scalar `page_id` input and binds `doc` events
+  to `page_id: ids.page_id` instead of array-typed `page_ids`. Callers pass `page_id` or `page_ids` (not both); the
+  preview still sends `{ page_ids, user_confirmed: true }` to `notion-delete-pages`.
+- **Action event documentation:** `docs/capabilities.md` lists each action's source, event binding, field for the
+  person's words, or one-sentence reason it fits no event.
+
 ## 0.0.0-beta.4 (2026-12-27)
 
 - **Events backfill:** `events_list` no longer drops older pages as a permanent `window-truncated` hole when a walk

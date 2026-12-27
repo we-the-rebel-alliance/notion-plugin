@@ -194,3 +194,23 @@ options order, omitting signed-out aliases.
 connection to `needs_auth` without affecting other aliases. The eight typed actions each declare `effects`, `reversible: false`,
 form titles for every input field, an effect-free preview and a `trust: "untrusted"` commit wrapper. Notion's own writes
 remain `mcp:` rows in Methods with their class and effect, owned by Notion's MCP server and OpenCode's access rules.
+
+### Action event bindings
+
+Each action declares its source, the events and input field for the person's words, or why it fits no event:
+
+| Action | Sources | Events | Field for the person's words | Why it fits no event |
+| --- | --- | --- | --- | --- |
+| `notion.revoke` | none | none | none | Resets one account alias's local sign-in state and never acts on a Notion event. |
+| `notion.comment` | `notion.pages` | `doc` (`page_id: ids.page_id`) | `markdown` | none |
+| `notion.page-create` | `notion.pages` | none | none | Creates a new page with a caller-supplied title and destination rather than acting on an existing event. |
+| `notion.page-update` | `notion.pages` | `doc` (`page_id: ids.page_id`) | `content` (defaults `command` to `insert_content` when omitted) | none |
+| `notion.page-delete` | `notion.pages` | `doc` (`page_id: ids.page_id`) | none (takes only the page id) | none |
+| `notion.meeting-note-create` | `notion.pages` | none | none | Creates a new meeting note that does not correspond to a `doc` event in `notion.pages`. |
+| `notion.calendar-create` | `notion.calendar` | none | none | Creates new calendar events from scratch because `notion.calendar` is a snapshot source that emits no events. |
+| `notion.calendar-update` | `notion.calendar` | none | none | Updates existing calendar events identified by a snapshot read because `notion.calendar` emits no events. |
+| `notion.calendar-cancel` | `notion.calendar` | none | none | Cancels existing calendar events identified by a snapshot read because `notion.calendar` emits no events. |
+
+All nine actions keep `reversible: false` because no separate tested undo action ships; `notion.page-update` notes that
+Notion's version history keeps earlier copies, and `notion.page-delete` notes that `notion-restore-pages` can restore
+pages from Trash until Trash is emptied.
