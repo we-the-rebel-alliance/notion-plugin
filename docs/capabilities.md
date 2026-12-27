@@ -13,22 +13,22 @@ Every method, source, action and bus event the manifest declares.
 | `events_list` | read | optional | `notion-get-self`, `notion-search` |
 | `plan_revoke` | read | optional | none |
 | `revoke` | write | optional | none |
-| `plan_comment` | read | optional | none |
-| `commit_comment` | send | optional | `notion-create-comment` |
-| `plan_page_create` | read | optional | none |
-| `commit_page_create` | write | optional | `notion-create-pages` |
-| `plan_page_update` | read | optional | none |
-| `commit_page_update` | write | optional | `notion-update-page` |
-| `plan_page_delete` | read | optional | none |
-| `commit_page_delete` | delete | optional | `notion-delete-pages` |
-| `plan_meeting_note_create` | read | optional | none |
-| `commit_meeting_note_create` | write | optional | `notion-create-meeting-note` |
-| `plan_calendar_create` | read | optional | none |
-| `commit_calendar_create` | send | optional | `notion-calendar-create-events` |
-| `plan_calendar_update` | read | optional | none |
-| `commit_calendar_update` | send | optional | `notion-calendar-update-events` |
-| `plan_calendar_cancel` | read | optional | none |
-| `commit_calendar_cancel` | delete | optional | `notion-calendar-cancel-events` |
+| `plan_comment` | read | optional | `notion-get-self` |
+| `commit_comment` | send | optional | `notion-get-self`, `notion-create-comment` |
+| `plan_page_create` | read | optional | `notion-get-self` |
+| `commit_page_create` | write | optional | `notion-get-self`, `notion-create-pages` |
+| `plan_page_update` | read | optional | `notion-get-self` |
+| `commit_page_update` | write | optional | `notion-get-self`, `notion-update-page` |
+| `plan_page_delete` | read | optional | `notion-get-self` |
+| `commit_page_delete` | delete | optional | `notion-get-self`, `notion-delete-pages` |
+| `plan_meeting_note_create` | read | optional | `notion-get-self` |
+| `commit_meeting_note_create` | write | optional | `notion-get-self`, `notion-create-meeting-note` |
+| `plan_calendar_create` | read | optional | `notion-get-self`, `notion-calendar-list-calendars` |
+| `commit_calendar_create` | send | optional | `notion-get-self`, `notion-calendar-list-calendars`, `notion-calendar-create-events` |
+| `plan_calendar_update` | read | optional | `notion-get-self`, `notion-calendar-list-events` |
+| `commit_calendar_update` | send | optional | `notion-get-self`, `notion-calendar-list-events`, `notion-calendar-update-events` |
+| `plan_calendar_cancel` | read | optional | `notion-get-self`, `notion-calendar-list-events` |
+| `commit_calendar_cancel` | delete | optional | `notion-get-self`, `notion-calendar-list-events`, `notion-calendar-cancel-events` |
 | `calendar_agenda` | read | optional | `notion-calendar-list-events` |
 | `databases_read` | read | optional | `notion-query-data-sources`, `notion-search` |
 | `mcp:notion-ai-search` | read | none | none |
@@ -113,15 +113,15 @@ Every method, source, action and bus event the manifest declares.
 
 ### Sources
 
-| Source | Kind | Reads or output | Method | Cost |
-|---|---|---|---|---|
-| `notion.pages` | events | `doc` | `events_list` | free |
-| `notion.calendar` | snapshot | `agenda` | `calendar_agenda` | free |
-| `notion.databases` | snapshot | `table` | `databases_read` | free |
+| Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
+|---|---|---|---|---|---|---|---|
+| `notion.pages` | events | `doc` | `events_list` | document | true | `notion-get-self`, `notion-search` | free |
+| `notion.calendar` | snapshot | `agenda` | `calendar_agenda` | calendar | true | `notion-calendar-list-events` | free |
+| `notion.databases` | snapshot | `table` | `databases_read` | document | true | `notion-query-data-sources`, `notion-search` | free |
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
+| Action | Effects | Preview | Commit |
 |---|---|---|---|
 | `notion.revoke` | local | `plan_revoke` | `revoke` |
 | `notion.comment` | notify | `plan_comment` | `commit_comment` |
@@ -140,34 +140,57 @@ Every method, source, action and bus event the manifest declares.
 
 ## Notes
 
-`status` answers with the plugin's name, version, host range, state, one entry per alias, the agents that lack the
-generated access rules, and one next step. It takes no account and makes no provider call. The `/notion` command shows
-the same answer.
+`status` answers with the plugin's name, version, host `2.6.7` with empty `tested`, state, one entry per alias with
+its MCP `server` name, the agents that lack the generated access rules, and one next step. It takes no account and makes
+no provider call. The `/notion` command shows the same answer.
 
 `probe` reads `notion-get-self` through one alias's MCP server and answers the signed-in owner and the workspace as an
 organisation, with `trust: "untrusted"`. It reads no page, database or comment.
 
-`events_list` reads `notion.pages`: the pages and databases the account edited or created, by their last edit. It
-searches with an empty query, `sort: "last_edited"`, a last-edited date range and one author filter
-(`edited_by_user_ids` or `created_by_user_ids`, each `"me"`), walks once with each filter and lists the union once per
-page. Notion applies that sort and those filters only on Business and Enterprise workspaces; when a notice says an
-option was dropped, the read is refused with `UNAVAILABLE` rather than listing pages in another order.
+`events_list` reads `notion.pages`, a personal `document` feed with `signals: ["bus"]`: the pages and databases the
+account edited or created, by their last edit. It searches with an empty query, `sort: "last_edited"`, a last-edited
+date range and one author filter (`edited_by_user_ids` or `created_by_user_ids`, each `"me"`), walks once with each
+filter and lists the union once per page. Notion applies that sort and those filters only on Business and Enterprise
+workspaces; when a notice says an option was dropped, the read is refused with `UNAVAILABLE` rather than listing pages
+in another order.
 
 Each event is one page at one edit time: `external_id` is the page id and that time, `thread` is the page id, `kind` is
 `doc`, `actors` is empty because search names no editor, `text` is empty because no content is read, and `url` is kept
-only on `app.notion.com`, `notion.so` or `www.notion.so`, without its query or fragment. An edit is listed ten minutes
+only on `app.notion.com`, notion.so or www.notion.so, without its query or fragment. An edit is listed ten minutes
 after its minute ends, so search's index has caught up. A 50-result search that fills a day leaves a hole: the page
 carries `gap: { reason: "window-truncated", since }` once, and the next page moves past it. The cursor is bound to the
-plugin, the source and the account alias, so another alias's cursor is `CURSOR_INVALID`.
+plugin, the source and the account alias, so another alias's cursor is `CURSOR_INVALID`. The source declares no scope
+keys; it accepts only explicit whole-source consent and refuses a restricted selection.
+
+`calendar_agenda` reads `notion.calendar`, a personal `calendar` snapshot with `signals: ["bus"]`, `output: "agenda"`
+and bounded params. `from` and `to` are relative parameters with a trusted binding and published `from` default `now`;
+absolute values must be ISO date-times with an offset. `time_zone` is IANA-validated, defaults to `UTC`, and is bound to
+the authority capability "notion.calendar.time_zone". The handler reads one window of Notion Calendar as an agenda of at
+most fifty events, oldest first; an omitted `to` ends seven days after the start. It declares no scope keys and refuses
+a restricted selection.
+
+`databases_read` reads `notion.databases`, a personal `document` snapshot with `signals: ["bus"]`, `output: "table"`,
+bounded `database` and `limit` params and an opaque `databases` scope array of 1 to 64 exact data source ids or URLs
+(including URLs over 200 characters; exact equality, no independent subset). `database` is bound to the authority
+capability "notion.databases.database"; `limit` (1 to 100, default 50) is bound to "notion.databases.limit". Without a
+database it lists the databases the account can see, newest edit first; whole-source listing requires explicit
+whole-source consent. With a database it reads that data source's rows, one column per property. When a restricted
+selection is passed as `scope.databases`, the handler filters the listing to matching ids or URLs and refuses an
+out-of-scope database before any provider call; an empty, malformed or unknown scope is refused. It reads no page body.
+The plugin does not verify a host read grant or capability itself; a host read policy must check the named capabilities
+for the exact resolved request value, account, scope and destination.
 
 Every `mcp:<tool>` row is a pass-through tool of Notion's own MCP server. The plugin neither registers nor proxies it:
 OpenCode names it `<server>_<tool>`, and the alias selects the server. All of them take no `account`; use the server
-name, or sign in with the account whose tools you want. `notion-connector-search` searches the sources connected in
-Notion, not Notion pages, so it asks even at `all`.
+name, or sign in with the account whose tools you want. All 79 tools are classified individually; the ten sensitive
+reads (member and contact listings, private pages, memory and connector search, and the four session-content reads)
+carry `effect: "ask"` even at `all`, and `notion-connector-search` searches the sources connected in Notion rather than
+Notion pages. The plugin emits no bus nudge for pass-through writes because the vendor's server owns them.
 
 `accounts_list` lists every connected Notion account alias (`{ account, userId, name, workspaceId?, workspace?, active }`) in
 options order, omitting signed-out aliases.
 
-`notion.revoke` (`effect: "local"`) pairs `plan_revoke` and `revoke` to clear cached identity and reset one alias's MCP
-connection to `needs_auth` without affecting other aliases. Notion's own writes remain `mcp:` rows in Methods with
-their class and effect, owned by Notion's MCP server and OpenCode's access rules.
+`notion.revoke` (`effects: ["local"]`) pairs `plan_revoke` and `revoke` to clear cached identity and reset one alias's MCP
+connection to `needs_auth` without affecting other aliases. The eight typed actions each declare `effects`, `reversible: false`,
+form titles for every input field, an effect-free preview and a `trust: "untrusted"` commit wrapper. Notion's own writes
+remain `mcp:` rows in Methods with their class and effect, owned by Notion's MCP server and OpenCode's access rules.

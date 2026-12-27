@@ -267,7 +267,7 @@ describe("repository style", () => {
     expect(plugin.uses).toBe(REUSABLE("reusable-plugin-ci.yml"))
     expect(plugin.with?.runner).toBe("boxd-public")
     expect(plugin.with?.install).toBe(true)
-    expect(plugin.with?.["opencode-version"]).toBe("2.6.4")
+    expect(plugin.with?.["opencode-version"]).toBe("2.6.7") // workflow is not edited in this bump
 
     // The pack suite is the one step of the local gate the reusable does not run.
     const pack = job(workflow, "pack")
@@ -334,26 +334,26 @@ describe("repository style", () => {
     expect(workflow.on?.push?.tags).toContain("v*")
   })
 
-  test("no document names an OpenCode release other than the tested one", () => {
-    // The manifest's range is the one place its lower bound may appear. Every other mention of an OpenCode release
-    // must be the version `tested` names, so a bump of the tested host cannot leave prose behind.
+  test("no document names an OpenCode release other than the exact supported one", () => {
+    // The beta supports one exact host. Every other mention of an OpenCode release must name it, so a bump of the
+    // host cannot leave prose behind.
     const pkg = JSON.parse(read("package.json")) as {
       capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
       devDependencies?: Record<string, string>
     }
     const host = pkg.capabilities.plugin.host
-    const tested = host.tested[0] ?? ""
-    expect(tested).not.toBe("")
+    expect(host.opencode).toBe("2.6.7")
+    expect(host.tested).toEqual([])
     for (const name of ["@opencode/plugin", "@opencode/sdk", "@opencode/client"]) {
-      expect(pkg.devDependencies?.[name]).toBe(tested)
+      expect(pkg.devDependencies?.[name]).toBe(host.opencode)
     }
 
     const found: string[] = []
-    for (const path of [...METADATA.filter(exists), ...pagesIn(docs)]) {
+    for (const path of [...METADATA.filter(exists).filter((entry) => entry !== "package.json"), ...pagesIn(docs)]) {
       const body = unfenced(read(path)).split(host.opencode).join("")
-      for (const match of body.matchAll(/\b\d+\.\d+\.\d+\b/g)) {
+      for (const match of body.matchAll(/\b2\.\d+\.\d+\b/g)) {
         const version = match[0]
-        if (/^2\.4\./.test(version) && version !== tested) found.push(`${path}: ${version}, not ${tested}`)
+        if (version !== host.opencode) found.push(`${path}: ${version}, not ${host.opencode}`)
       }
     }
     expect(found).toEqual([])
@@ -365,22 +365,22 @@ describe("repository style", () => {
       devDependencies?: Record<string, string>
       capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(pkg.version).toBe("0.0.12")
+    expect(pkg.version).toBe("0.0.0-beta")
     expect(pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.1",
     )
     for (const name of ["@opencode/plugin", "@opencode/sdk", "@opencode/client"]) {
-      expect(pkg.devDependencies?.[name]).toBe("2.6.4")
+      expect(pkg.devDependencies?.[name]).toBe("2.6.7")
     }
-    expect(pkg.capabilities.plugin.host).toEqual({ opencode: ">=2.5.1 <2.7.0", tested: ["2.6.4", "2.5.1"] })
+    expect(pkg.capabilities.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
 
     const lock = JSON.parse(read("package-lock.json")) as {
       packages: Record<string, { version?: string; resolved?: string }>
     }
     const entry = lock.packages["node_modules/@we-the-rebel-alliance/plugin-contract"]
-    expect(entry?.version).toBe("0.0.0-beta")
+    expect(entry?.version).toBe("0.0.0-beta.1")
     expect(entry?.resolved).toBe(
-      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#06404083bb6a9f201e05c95410afefcbee0ca570",
+      "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#db6f0b6c3d407022e0ec8527df9063589a33fc10",
     )
   })
 

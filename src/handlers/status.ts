@@ -18,9 +18,8 @@ import type { UnguardedAgentsResult } from "@we-the-rebel-alliance/plugin-contra
 import type { Identities } from "../provider/identity.ts"
 import type { Identity } from "../provider/notion.ts"
 
-const STATUS_DESCRIPTION = "Read the plugin's state, its OpenCode host range and every account alias, with one next step."
+const STATUS_DESCRIPTION = "Read the Notion plugin's own state: supported OpenCode host range, every account alias and its MCP server, problem lines, and one next step. Takes no account and reads no Notion content."
 const EMPTY = { type: "object", properties: {}, additionalProperties: false } as const satisfies JsonSchema
-const MAX_PROBLEM = 200
 
 /** One alias's owner as status shows it: the user and the workspace as an organisation, once a probe answered. */
 function ownerOf(identity: Identity): Owner {
@@ -28,14 +27,8 @@ function ownerOf(identity: Identity): Owner {
   return { ...identity.owner, ...(orgs === undefined ? {} : { orgs }) }
 }
 
-/** One line, redacted and cut, so a problem can be status's next step. */
-const problemLine = (value: string): string => {
-  const text = redactReason(value)
-  return text.length <= MAX_PROBLEM ? text : `${text.slice(0, MAX_PROBLEM - 1)}…`
-}
-
 /** What status is built from: values setup already has, plus the host's current MCP server states. */
-export interface StatusDeps {
+interface StatusDeps {
   readonly manifest: Manifest
   readonly version: string
   readonly hostVersion: string
@@ -55,18 +48,19 @@ async function signalsOf(deps: StatusDeps): Promise<Readonly<Record<string, Acco
     const identity = deps.identities.get(alias)
     const owner = identity === undefined ? undefined : ownerOf(identity)
     if (server === undefined) {
-      signals[alias] = { state: "needs_sign_in", ...(owner === undefined ? {} : { owner }) }
+      signals[alias] = { state: "needs_sign_in", server: name, ...(owner === undefined ? {} : { owner }) }
       continue
     }
-    const status = server.status.status
+    const rawStatus = typeof server.status === "object" && server.status !== null ? (server.status as { status?: unknown }).status : undefined
+    const status = typeof rawStatus === "string" ? rawStatus : "connected"
     if (status === "connected") {
-      signals[alias] = { state: "ready", ...(owner === undefined ? {} : { owner }) }
+      signals[alias] = { state: "ready", server: name, ...(owner === undefined ? {} : { owner }) }
     } else if (status === "needs_auth") {
-      signals[alias] = { state: "needs_sign_in", ...(owner === undefined ? {} : { owner }) }
+      signals[alias] = { state: "needs_sign_in", server: name, ...(owner === undefined ? {} : { owner }) }
     } else {
-      const detail = "error" in server.status && typeof server.status.error === "string" ? server.status.error : undefined
+      const detail = typeof server.status === "object" && server.status !== null && "error" in server.status && typeof (server.status as { error?: unknown }).error === "string" ? (server.status as { error: string }).error : undefined
       const reason = detail === undefined ? `${name} is ${status}` : `${name}: ${detail}`
-      signals[alias] = { state: "error", reason, ...(owner === undefined ? {} : { owner }) }
+      signals[alias] = { state: "error", reason, server: name, ...(owner === undefined ? {} : { owner }) }
     }
   }
   return signals
@@ -76,7 +70,7 @@ async function signalsOf(deps: StatusDeps): Promise<Readonly<Record<string, Acco
  * What the status handler and the `/notion` view share. `read` never keeps state: it asks the host when it runs, and it
  * continues the calling door's trace when there is one.
  */
-export interface StatusReader {
+interface StatusReader {
   readonly handler: MethodHandler
   read(unguardedAgents: UnguardedAgentsResult, trace?: AccountTelemetryTrace): Promise<StatusAnswer>
 }
@@ -97,7 +91,7 @@ export function createStatus(deps: StatusDeps): StatusReader {
       accounts = accountStatuses(profiles, await signalsOf(deps))
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      problems.push(problemLine(`UNAVAILABLE: the account states could not be read (${reason}). Next step: restart OpenCode and run /notion status again.`))
+      problems.push(redactReason(`UNAVAILABLE: the account states could not be read (${reason}). Next step: restart OpenCode and run /notion status again.`))
       accounts = accountStatuses(profiles, {})
     }
     // The one recorder writes a change for each account, and nothing for a state that repeats.

@@ -40,7 +40,7 @@ const PLAN_REVOKE_OUTPUT = {
 /** Preview revoking one Notion account alias. */
 export function planRevokeHandler(): MethodHandler {
   return {
-    description: "Preview revoking the Notion sign-in state for one account alias.",
+    description: "Preview revoking the Notion sign-in state for one account alias: writes nothing and reads no Notion content. Input: account when several aliases are set. Not for other aliases or for Notion content.",
     input: EMPTY,
     output: PLAN_REVOKE_OUTPUT,
     async run(_input, call) {
@@ -61,7 +61,7 @@ export function revokeHandler(deps: {
   readonly revokeAccount?: (alias: string, signal: AbortSignal) => Promise<void>
 }): MethodHandler {
   return {
-    description: "Revoke the Notion sign-in state for one account alias after preview confirmation.",
+    description: "Commit plan_revoke by planId: clear one alias's cached identity and reset its Notion MCP connection to needs_auth, leaving other aliases untouched. Input: planId only; reads no Notion content.",
     input: COMMIT_INPUT,
     output: REVOKE_OUTPUT,
     async run(_input, call) {

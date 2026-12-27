@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { accessLevel, rulesFor, unguardedAgents } from "@we-the-rebel-alliance/plugin-contract/access"
 import { accountName, redactReason } from "@we-the-rebel-alliance/plugin-contract/accounts"
-import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register"
+import { assertHost, createMcpActionAllowance, register } from "@we-the-rebel-alliance/plugin-contract/register"
 import { registerNotionAccounts, type ServerSource } from "./accounts.ts"
 import { actionHandlers } from "./actions.ts"
 import { accountsListHandler } from "./handlers/accounts-list.ts"
@@ -12,6 +12,7 @@ import { probeHandler } from "./handlers/probe.ts"
 import { planRevokeHandler, revokeHandler } from "./handlers/revoke.ts"
 import { createStatus } from "./handlers/status.ts"
 import { manifest, version } from "./manifest.ts"
+import { classifyNotionMcpCall, RAW_WRITE_ROUTES } from "./mcp-routes.ts"
 import { identities } from "./provider/identity.ts"
 import { createProvider } from "./provider/notion.ts"
 import { readSkills, registerSkills } from "./skills.ts"
@@ -33,7 +34,8 @@ export default Plugin.define({
     const accounts = await registerNotionAccounts(ctx, manifest, options)
     const cache = identities()
     const owned = (alias: string) => !(alias === "default" && accounts.source?.type === "conflict")
-    const provider = createProvider({ tool: ctx.tool, mcp: ctx.mcp, owned })
+    const allowance = createMcpActionAllowance({ plugin: manifest.plugin.name, aliases: accounts.aliases, manifest, routes: RAW_WRITE_ROUTES })
+    const provider = createProvider({ tool: ctx.tool, mcp: ctx.mcp, owned, allowance })
     const problems = [...accounts.problems, ...(accounts.source?.type === "conflict" ? [conflictProblem(accounts.source)] : [])]
     const status = createStatus({
       manifest,
@@ -70,9 +72,9 @@ export default Plugin.define({
             .catch(() => undefined)
         },
       }),
-      ...actionHandlers(provider),
+      ...actionHandlers(provider, cache),
     }
-    const registration = await register(ctx, manifest, handlers, { telemetry: { version } })
+    const registration = await register(ctx, manifest, handlers, { telemetry: { version }, mcpGuard: allowance, classifyMcpCall: classifyNotionMcpCall })
     const skillsRegistration = await registerSkills(ctx, skills)
     const level = accessLevel(options)
     const rules = level.ok ? rulesFor(manifest, level.value, accounts.aliases) : []

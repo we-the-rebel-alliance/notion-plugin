@@ -6,7 +6,7 @@ automation, not a schedule the plugin sets.
 <!-- generated:automations -->
 | Source | Method | Provider floor | Suggested | Signals |
 |---|---|---|---|---|
-| `notion.pages` | `tools.notion.events_list` | none | 10 min | none |
+| `notion.pages` | `tools.notion.events_list` | none | 10 min | `bus` |
 <!-- /generated:automations -->
 
 ## A timer that reads the pages source
@@ -42,3 +42,15 @@ return state
 - The first run without a cursor starts 24 hours back, or at `since`.
 - The source refuses with `UNAVAILABLE` when the workspace's plan dropped the last-edit sort or the author filter. Do
   not fall back to an unsorted listing.
+
+## Nudges from commits
+
+All three sources declare `signals: ["bus"]`. A successful owned commit emits `changed` for every capability it
+reaches: page and comment commits nudge `notion.pages` and, for page writes, `notion.databases`; meeting notes nudge
+both `notion.pages` and `notion.databases`; calendar commits nudge `notion.calendar`. Each nudge names the capability,
+the account alias and the commit reason, and carries no content. The account watcher emits `account` when an alias's MCP
+server state changes and clears that alias's identity cache.
+
+Notion's pass-through MCP tools are owned by the vendor's server and never pass through the plugin, so the plugin emits
+no `changed` nudge for them; pull reads remain the source of truth. The calendar and databases snapshots are read on
+demand and carry no cursor.

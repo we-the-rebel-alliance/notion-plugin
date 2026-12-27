@@ -70,32 +70,42 @@ describe("the built plugin on the real OpenCode host", () => {
       const status = await run.call("status", {}, {})
       expect(status.ok).toBe(true)
       if (!status.ok) return
-      const answer = status.output as { name: string; version: string; host: { version: string; range: string }; accounts: { alias: string }[]; state: string }
+      const answer = status.output as { name: string; version: string; host: { version: string; range: string; tested: string[] }; accounts: { alias: string; server?: string }[]; state: string }
       expect(answer.name).toBe("notion")
       expect(answer.version).toBe(version)
-      expect(answer.host).toMatchObject({ version: HOST_VERSION, range: ">=2.5.1 <2.7.0" })
-      expect(answer.accounts.map((account) => account.alias)).toEqual(["work", "personal"])
+      expect(answer.host).toMatchObject({ version: HOST_VERSION, range: "2.6.7", tested: [] })
+      expect(answer.accounts.map((account) => [account.alias, account.server])).toEqual([["work", "notion-work"], ["personal", "notion-personal"]])
     } finally {
       await run.close()
     }
   }, 120_000)
 
-  test("refuses a host outside the range with HOST_UNTESTED, and starts it when allowUntestedHost is set", async () => {
+  test("starts on any other host and reports it as untested in status", async () => {
     expect(existsSync(join(root, "dist", "index.js")), "run npm run bundle before the host test").toBe(true)
-    const refusal = await createHost({ directory: root, version: "2.7.0", pluginId: "notion", options: {} })
-    try {
-      expect(refusal.failure).toBeUndefined()
-      expect(refusal.refusal).toMatch(/^HOST_UNTESTED: notion supports >=2\.5\.1 <2\.7\.0, and OpenCode 2\.7\.0 is outside it\./)
-    } finally {
-      await refusal.close()
+    for (const version of ["2.6.4", "2.7.0"]) {
+      const run = await createHost({ directory: root, version, pluginId: "notion", options: { access: "all", accounts: { work: {}, personal: {} } } })
+      try {
+        expect(run.failure).toBeUndefined()
+        expect(run.refusal).toBeUndefined()
+        const status = await run.call("status", {}, {})
+        expect(status.ok).toBe(true)
+        if (status.ok) {
+          const answer = status.output as { host: { version: string; range: string; tested: string[]; note?: string } }
+          expect(answer.host.version).toBe(version)
+          expect(answer.host.range).toBe("2.6.7")
+          expect(answer.host.tested).toEqual([])
+          expect(answer.host.note).toContain(`OpenCode ${version} is untested with notion`)
+        }
+      } finally {
+        await run.close()
+      }
     }
-
-    const allowed = await createHost({ directory: root, version: "2.7.0", pluginId: "notion", options: { allowUntestedHost: true } })
+    const ignored = await createHost({ directory: root, version: "2.7.0", pluginId: "notion", options: { access: "all", accounts: { work: {}, personal: {} }, allowUntestedHost: true } })
     try {
-      expect(allowed.refusal).toBeUndefined()
-      expect(allowed.definition?.id).toBe("notion")
+      expect(ignored.failure).toBeUndefined()
+      expect(ignored.refusal).toBeUndefined()
     } finally {
-      await allowed.close()
+      await ignored.close()
     }
   }, 120_000)
 })

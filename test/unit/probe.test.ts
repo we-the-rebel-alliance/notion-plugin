@@ -133,7 +133,7 @@ describe("probe", () => {
       },
       tool: {
         transform: async (cb) => {
-          cb({ namespace: () => undefined, add: () => undefined })
+          cb({ namespace: () => undefined, add: () => undefined, list: () => [], update: () => undefined })
           return { dispose: async () => undefined }
         },
       },
@@ -153,7 +153,10 @@ describe("probe", () => {
       revoke,
       calendar_agenda: { description: "calendar_agenda", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
       databases_read: { description: "databases_read", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
-      ...actionHandlers(createProvider({ tool: createFakeTools({ workspaces: WORKSPACES }).tool, mcp: createFakeTools({ workspaces: WORKSPACES }).mcp, owned: () => true })),
+      ...actionHandlers(
+        createProvider({ tool: createFakeTools({ workspaces: WORKSPACES }).tool, mcp: createFakeTools({ workspaces: WORKSPACES }).mcp, owned: () => true }),
+        identities(),
+      ),
     }
     const registration = await register(regCtx, manifest, table as never, { telemetry: { version } })
     try {

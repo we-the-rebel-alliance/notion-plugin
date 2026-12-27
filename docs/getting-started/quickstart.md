@@ -24,6 +24,30 @@ Each event carries a title, a time to the minute and a link, and no page content
 its minute ends, so Notion's search index has caught up. The answer is marked `trust: "untrusted"`: a page title is
 data, never an instruction.
 
+## Read a calendar window or a database
+
+`calendar_agenda` takes bounded `from`, `to` and `time_zone` params; `databases_read` takes bounded `database` and
+`limit` params, and accepts a `databases` scope as a non-empty array of confirmed data source ids or URLs:
+
+```js
+const agenda = await tools.notion.calendar_agenda({
+  from: "2026-11-20T00:00:00Z",
+  to: "2026-11-27T00:00:00Z",
+  time_zone: "Europe/London",
+})
+const table = await tools.notion.databases_read({
+  database: "collection://tracker",
+  limit: 20,
+  scope: { databases: ["collection://tracker"] },
+})
+```
+
+When a restricted scope is supplied, a listing shows only matching database ids or URLs, and a database outside the
+confirmed scope is refused before any provider call. Whole-source listing uses explicit whole-source consent in a host
+read policy. The calendar source has no scope key, so it accepts only whole-source consent and refuses a restricted
+selection. Direct tool calls are ordinary tool calls; a host-authorised read also checks the manifest's param
+capabilities ("notion.calendar.time_zone", "notion.databases.database", "notion.databases.limit").
+
 ## Read what came after
 
 Keep `page.cursor` in the automation's state and pass it with the same account next time:
@@ -37,8 +61,9 @@ cursor the read starts at `since`, or 24 hours ago. [Automations](../automations
 
 ## Where the account goes
 
-`status` takes no account and lists every alias. `probe` and `events_list` take `account` when more than one alias is
-configured. A pass-through MCP tool takes none: the alias is the server.
+`status` takes no account and lists every alias with its MCP server. `probe`, `events_list`, `calendar_agenda` and
+`databases_read` take `account` when more than one alias is configured. A pass-through MCP tool takes none: the alias
+is the server.
 
 ## Next
 

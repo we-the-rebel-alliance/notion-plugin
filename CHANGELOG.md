@@ -1,11 +1,63 @@
 # Changelog
 
-## Unreleased
+## 0.0.0-beta (2026-12-27)
 
-- **Contract pin:** `@we-the-rebel-alliance/plugin-contract` moves from `v0.10.0` to `v0.0.0-beta`, over
-  `git+https://`, at commit `06404083bb6a9f201e05c95410afefcbee0ca570`, and `dist/index.js` and the NOTICE are
-  rebuilt from it. The prerelease tag is pinned by name, so the manifest, the lockfile and the release tests now
-  accept an optional prerelease suffix.
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
+
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7.
+
+- **Manifest v2:** `capabilities.version: 2`; package version `0.0.0-beta`; exact OpenCode host `2.6.7` with empty
+  `tested` pending stock binary qualification; `@opencode/client`, `@opencode/plugin` and `@opencode/sdk` pinned to
+  `2.6.7`; presentation stays at v1. `allowUntestedHost` is accepted and has no effect.
+- **Host baseline:** bumped the supported OpenCode host from `2.6.6` to `2.6.7`.
+- **Actions:** all nine actions declare `effects` lists instead of a singular field and `reversible: false` because no
+  separate tested undo action ships. Every rendered form field has a title, the shared action output schema carries
+  both the reviewed preview (summary and exact vendor input) and the commit result, and commits answer the
+  `{ output, trust }` wrapper checked by `act`. A commit refuses a stored plan whose vendor input differs from the
+  previewed input.
+- **Sources:** `notion.pages` declares category `document` and `signals: ["bus"]`; all three sources are personal and
+  advertise the bus signal their successful commits emit. Both snapshots publish bounded `params` with explicit read
+  policy bindings: trusted relative calendar `from` and `to`, authority-bound `time_zone`, and authority-bound
+  `database` and `limit`, with published `now`, `UTC` and `50` defaults where declared. `notion.databases` publishes an
+  opaque `databases` scope array of 1 to 64 exact data source ids or URLs, including URLs over 200 characters, with
+  exact equality and explicit whole-source consent for a whole listing. A restricted scope filters a listing to
+  matching ids or URLs and refuses an out-of-scope database before provider calls; empty, malformed, non-array, unknown
+  or wider selections are refused. The plugin does not wire a host action-grant verifier; docs state the host
+  capability and grant requirements without claiming production authority wiring.
+- **Uncertain writes:** a vendor write failure reports that the request may have reached Notion and instructs the
+  person to inspect before another change; no automatic retry or `changed` emission follows, and the consumed plan
+  cannot replay.
+- **Feedback, identity and status:** all successful owned commits emit scoped `changed` events, the account watcher
+  emits `account` and clears the alias identity cache, and status names each alias's MCP server.
+- **Presentation and skills:** neutral and alternate-brand screen fixtures, requested versus verified scopes and
+  wrong-account/wrong-alias failure cases; skills and docs refreshed for v2, scopes, params, effects and uncertain
+  outcomes.
+- **Review hardening:** cursors bind the exact resolved workspace issuer, provider subject and alias instance revision,
+  refusing after alias replacement or identity drift before any provider search; alias clear retires pending reads and
+  rejects stale resolution so late identities are never stored. Every write plan binds the verified alias
+  instance/workspace/user and commits recheck it before dispatch. Calendar-create resolves the real default calendar,
+  and calendar update/cancel resolve existing event targets and attendees for preview reaches; all calendar plans
+  revalidate targets/parties before dispatch and refuse over-bound party sets instead of trimming. Alias revisions are
+  checked before and after each async preview/commit lookup, and verified issuer/subject is re-read after calendar
+  revalidation pre-dispatch to catch silent principal drift. Missing/null, partial, paginated or unknown calendar
+  audiences are refused rather than treated as empty. Calendar lists must be complete and unambiguous: paginated,
+  partial, truncated, failed, unknown-status, multi-variant, conflicting-id or ambiguous-default-marker answers are
+  refused at preview and revalidation instead of binding a wrong sole default, with stale default drift refused before
+  dispatch. Malformed, empty, failed, partial, ambiguous, unknown-status,
+  nested-failure, `success:false`-with-id, unrelated page id, mismatched calendar account/calendar/event,
+  unrelated/duplicate batch-id and inconsistent real-wrapper `structuredContent`/text write results emit no `changed`
+  and report explicit uncertainty without retry; mixed RSVP and event/attendee updates are refused. Page updates accept
+  Notion's `page_id` and queued `async_task` answers; page creates accept `pages` and queued `async_task` answers;
+  meeting-note creation accepts status `existing`. `notion-update-data-source` (with `in_trash: true`, `DROP COLUMN`,
+  `ALTER COLUMN` or a `null` property) and `notion-update-folder` (with `command: "remove_files"`) are classified as
+  `delete` and ask every time. For an action-backed vendor tool, the vendor's own tool asks every time; the action shows
+  more before you decide.
+- **Cleanup:** removed unused exports and unreachable checks; described every own tool within 300 characters and the
+  namespace line within 400 with explicit inputs and neighbouring-service boundaries; sharpened both skills; and
+  corrected documentation counts, status redaction wording and stale product names.
+- **Tests:** alias-bound synthetic MCP for every one of the 79 vendor methods, collision refusal, sensitive reads,
+  v2 `read` and `act` integration, presentation fixtures, exact packed bytes, offline clean install and installed-package
+  host load.
 
 ## 0.0.12 (2026-12-21)
 

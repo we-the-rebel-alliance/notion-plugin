@@ -4,15 +4,17 @@ Every check runs on the organisation's `boxd-public` runner, because the reposit
 `.github/workflows/ci.yml` calls the organisation's reusable workflows at `master`, so a standards fix inherits, and adds
 the jobs the reusable does not run. The `ci` job is the one required check on `master`, and it fails closed.
 
+The beta release targets exact OpenCode `2.6.7`; the plugin caller passes `opencode-version: "2.6.7"`.
+
 ## The jobs
 
 | Job | What it does |
 |---|---|
-| `plugin` | Calls the reusable plugin CI at `master`, on `opencode-version: "2.6.4"`: lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the docs drift check, the docs build, actionlint and the OpenCode install. |
+| `plugin` | Calls the reusable plugin CI at `master`, on `opencode-version: "2.6.7"`: lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the docs drift check, the docs build, actionlint and the OpenCode install. |
 | `docs` | Installs the pinned docs tools and runs `mkdocs build --strict`, so the site is built by the caller too. |
 | `brand` | Runs `scripts/check-brand.sh`, which runs `plugin-kit forbidden`, the contract's list of product names a plugin may not carry. |
 | `pack` | Runs `npm run test:pack`, the pack suite the reusable does not run. |
-| `repo-check` | Calls the organisation's repository standards check at `master`, with `kind: plugin`: the README's sections and managed header, the `AGENTS.md` baseline and its budget, CODEOWNERS, the docs' OpenMono pins, the workflow pins and the house style. |
+| `repo-check` | Calls the organisation's repository standards check at `master`, with `kind: plugin`: the README's sections and managed header, the `AGENTS.md` baseline and its budget, CODEOWNERS, the docs' OpenMono pins, the workflow pins and runner labels, and the house style. |
 | `ci` | Needs `plugin`, `docs`, `brand`, `pack` and `repo-check`, runs with `if: always()`, and fails unless every one succeeded. |
 
 A called workflow reports its checks as `<caller> / <callee>`, such as `plugin / check`; the top-level job keeps the
@@ -26,8 +28,8 @@ of `we-the-rebel-alliance/.github`. A pull request from a fork waits for approva
 ## The site
 
 `.github/workflows/docs.yml` builds the site with `mkdocs build --strict` and publishes it with the pinned
-`actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages` steps on a push to `master` and on
-a manual run. The deploy job runs only when the event is a push and the ref is `refs/heads/master`, so a manual run from
+`actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages` steps on a push to `master` and on a
+manual run. The deploy job runs only when the event is a push and the ref is `refs/heads/master`, so a manual run from
 another branch builds the site without publishing it. Pages must be on for the repository, which is a repository
 setting.
 

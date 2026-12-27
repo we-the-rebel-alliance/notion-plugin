@@ -1,6 +1,6 @@
 ---
 name: notion
-description: "Use a signed-in Notion account to read pages, databases, comments, files and calendars, list page edits, read an agenda or table, and report status. Not for another document service or calendar, recorded meetings, or remembering across sessions (a shared recall service owns that)."
+description: "Use a signed-in Notion account to read or change pages, databases, comments, files and calendars, list page edits, read an agenda or table, and report status. Not for another document service or calendar, chat, mail, issue trackers, recorded meetings, or cross-session recall."
 ---
 # Notion
 
@@ -23,13 +23,21 @@ for `work`, or `tools["notion"]["notion-search"]` for `default`; a pass-through 
 
 - `tools.notion.events_list` lists the pages and databases the account created or edited, oldest first, one event per
   page at its last edit. It carries a title, time and link, and no page content. Pass the previous result's `cursor` to
-  list what came after, and never carry a cursor to another account: it is refused with `CURSOR_INVALID`.
+  list what came after; without one it starts at `since`, or 24 hours ago, and `limit` caps the page at 1 to 500 events.
+  Never carry a cursor to another account or alias identity: it is bound to the exact workspace/user instance and
+  refused with `CURSOR_INVALID` after an identity change or alias replacement.
 - `tools.notion.calendar_agenda` answers one window of the person's Notion calendars as an agenda: each event's id,
-  title, start, end, place, calendar and link, oldest first. It reads Notion Calendar, not another calendar product, so
-  a question about the person's own calendar in another app belongs to that app's connector; say so rather than
-  reading a page about a meeting and calling it the calendar.
+  title, start, end, place, calendar and link, oldest first. Its `from` and `to` inputs are bounded ISO date-times with
+  an offset (relative values are resolved by a host read policy), and `time_zone` is an IANA name defaulting to UTC. It
+  reads Notion Calendar, not another calendar product, so a question about the person's own calendar in another app
+  belongs to that app's connector; say so rather than reading a page about a meeting and calling it the calendar.
 - `tools.notion.databases_read` answers a `table`: without `database`, the databases the person can see; with a data
-  source URL or id, that database's rows, one column per property. It reads no page body.
+  source URL or id, that database's rows, one column per property. It reads no page body. A `databases` scope is a
+  non-empty array of exact data source ids or URLs (long URLs included); it limits a listing to matching ids or URLs
+  and refuses an out-of-scope database before any provider call. A host-authorised calendar read needs the host's
+  capability "notion.calendar.time_zone"; a host-authorised databases read needs "notion.databases.database" for a
+  supplied `database` and "notion.databases.limit" for the resolved `limit`. The plugin does not verify a host read
+  grant itself.
 - `tools["notion-work"]["notion-search"]` searches Notion pages and databases; `tools["notion-work"]["notion-fetch"]`
   reads the page you will quote or change. A search hit is a title and a highlight, not the page.
 - `tools["notion-work"]["notion-get-comments"]` reads a page's threads and suggestions;
@@ -40,17 +48,22 @@ for `work`, or `tools["notion"]["notion-search"]` for `default`; a pass-through 
 ## Access levels
 
 `all` allows every read and change, `ask-changes` asks before a method that is not a read, and `read-only` denies it.
-Notion's pass-through tools are classified individually: a read runs, and a write, send, share, delete, export or admin
-call follows the level. A method with `effect: "ask"`, such as the member or private-page reads, asks even at `all`.
+Notion's 79 pass-through tools are classified individually: a read runs, and a write, send, share, delete, export or
+admin call follows the level. Ten sensitive reads ask even at `all`: member and contact listings, private pages,
+memory and connector search, and the four session-content reads. Sources are personal: pages and databases are
+documents, the calendar is a calendar, and each advertises the bus signal its successful commits emit.
 
 ## Errors
 
 - `NEEDS_SIGN_IN`: sign that alias in again, then retry. `/connect` or `opencode mcp auth notion-work` opens the link.
-- `CURSOR_INVALID`: the cursor belongs to another account or is malformed; read again without it.
+- `CURSOR_INVALID`: the cursor belongs to another account or alias identity instance, an older alias replacement, or is
+  malformed; read again without it.
 - `PERMISSION_DENIED`: the account or its rules do not allow the call; ask the person, do not widen the rules.
 - `RATE_LIMITED`: wait the retry-after the provider named, then call again.
 - `UNAVAILABLE`: read the next step. A plan gate means the workspace's plan dropped the last-edit sort or the author
   filter, so no page is listed. For the calendar and the table it means Notion answered a shape this plugin does not
-  read, or the tool is not on this workspace's connection.
-- `PLAN_INVALID` or `ACCOUNT_MISMATCH` on a commit: the planId is spent, expired or another account's. Plan the change
-  again; never reuse a planId.
+  read, an event target or attendee could not be resolved, or the tool is not on this workspace's connection.
+- `PLAN_INVALID`, `PLAN_USED` or `ACCOUNT_MISMATCH` on a commit: the planId is unknown, expired, already in flight or
+  spent, another account's, or its verified alias identity, resolved calendar target or existing event attendees
+  changed. Plan the change again; never reuse a planId. A write that failed or returned a malformed, partial or failed
+  result may have reached Notion: read the object before planning another change and never retry it automatically.

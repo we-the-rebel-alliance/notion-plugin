@@ -2,9 +2,18 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts"
-import { checkManifest, hostInRange, sourceCategoryOf } from "@we-the-rebel-alliance/plugin-contract/manifest"
-import { MAX_BYTES as CALENDAR_MAX_BYTES, OPERATION as CALENDAR_OPERATION } from "../../src/handlers/calendar.ts"
-import { MAX_BYTES as DATABASES_MAX_BYTES, OPERATIONS as DATABASES_OPERATIONS } from "../../src/handlers/databases.ts"
+import { checkManifest, consentHash, consentProjection, hostInRange, manifestHash, sourceCategoryOf } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import {
+  ISO_TIME_PATTERN,
+  MAX_BYTES as CALENDAR_MAX_BYTES,
+  OPERATION as CALENDAR_OPERATION,
+  TIME_ZONE_PATTERN,
+} from "../../src/handlers/calendar.ts"
+import {
+  DATABASE_PATTERN,
+  MAX_BYTES as DATABASES_MAX_BYTES,
+  OPERATIONS as DATABASES_OPERATIONS,
+} from "../../src/handlers/databases.ts"
 import { MAX_BYTES } from "../../src/handlers/events.ts"
 import { URL_HOSTS } from "../../src/provider/notion.ts"
 import { manifest } from "../../src/manifest.ts"
@@ -19,8 +28,8 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
 }
 
 describe("the capabilities manifest", () => {
-  test("ships at 0.0.12, stays private and runs every write through Notion's own server", () => {
-    expect(pkg.version).toBe("0.0.12")
+  test("ships at 0.0.0-beta, stays private and runs every write through Notion's own server", () => {
+    expect(pkg.version).toBe("0.0.0-beta")
     expect(pkg.private).toBe(true)
     expect(pkg.publishConfig).toBeUndefined()
 
@@ -45,24 +54,42 @@ describe("the capabilities manifest", () => {
       expect(manifest.methods[action.commit]?.class).not.toBe("read")
     }
 
-    // Every commit's own write is the vendor's tool, named in its operations, and no other method writes by hand.
+    // Every commit declares its identity recheck, any calendar revalidation read, and its one vendor write tool.
     const ownWrites = Object.entries(manifest.methods).filter(([name, method]) => !name.startsWith("mcp:") && method.class !== "read")
     expect(ownWrites.map(([name]) => name).sort()).toEqual(["commit_calendar_cancel", "commit_calendar_create", "commit_calendar_update", "commit_comment", "commit_meeting_note_create", "commit_page_create", "commit_page_delete", "commit_page_update", "revoke"])
+    const expectedCommitOperations: Readonly<Record<string, readonly string[]>> = {
+      commit_comment: ["notion-get-self", "notion-create-comment"],
+      commit_page_create: ["notion-get-self", "notion-create-pages"],
+      commit_page_update: ["notion-get-self", "notion-update-page"],
+      commit_page_delete: ["notion-get-self", "notion-delete-pages"],
+      commit_meeting_note_create: ["notion-get-self", "notion-create-meeting-note"],
+      commit_calendar_create: ["notion-get-self", "notion-calendar-list-calendars", "notion-calendar-create-events"],
+      commit_calendar_update: ["notion-get-self", "notion-calendar-list-events", "notion-calendar-update-events"],
+      commit_calendar_cancel: ["notion-get-self", "notion-calendar-list-events", "notion-calendar-cancel-events"],
+    }
     for (const [name, method] of ownWrites) {
       if (name === "revoke") continue
-      expect(method.operations).toHaveLength(1)
-      expect(String(method.operations?.[0]).startsWith("notion-")).toBe(true)
+      expect(method.operations, name).toEqual(expectedCommitOperations[name])
     }
+    expect(manifest.methods["plan_comment"]?.operations).toEqual(["notion-get-self"])
+    expect(manifest.methods["plan_calendar_create"]?.operations).toEqual(["notion-get-self", "notion-calendar-list-calendars"])
+    expect(manifest.methods["plan_calendar_update"]?.operations).toEqual(["notion-get-self", "notion-calendar-list-events"])
+    expect(manifest.methods["plan_calendar_cancel"]?.operations).toEqual(["notion-get-self", "notion-calendar-list-events"])
   })
 
   test("validates, with the settled summary and host range", () => {
     expect(checkManifest(manifest)).toMatchObject({ ok: true })
     expect(manifest.plugin.summary.length).toBeLessThanOrEqual(400)
     expect(manifest.plugin.summary).not.toContain("\n")
-    expect(manifest.plugin.host).toEqual({ opencode: ">=2.5.1 <2.7.0", tested: ["2.6.4", "2.5.1"] })
+    expect(manifest.version).toBe(2)
+    expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] })
+    expect(HOST_VERSION).toBe("2.6.7")
     expect(hostInRange(HOST_VERSION)).toBe(true)
-    expect(hostInRange("2.5.1")).toBe(true)
+    expect(hostInRange("2.6.4")).toBe(false)
+    expect(hostInRange("2.5.1")).toBe(false)
     expect(hostInRange("2.7.0")).toBe(false)
+    expect(checkManifest({ ...manifest, version: 1 }).ok).toBe(false)
+    expect(checkManifest({ ...manifest, version: "2" }).ok).toBe(false)
     expect(manifest.accounts).toEqual({
       via: "mcp",
       profile: { $ref: "#/options/properties/accounts/additionalProperties" },
@@ -96,16 +123,44 @@ describe("the capabilities manifest", () => {
       "databases_read",
     ])
     expect(Object.entries(manifest.methods).filter(([, method]) => method.effect === "ask").map(([name]) => name).sort()).toEqual([
+      "commit_calendar_cancel",
+      "commit_calendar_create",
+      "commit_calendar_update",
+      "commit_comment",
+      "commit_page_create",
+      "commit_page_delete",
+      "mcp:notion-calendar-cancel-events",
+      "mcp:notion-calendar-create-events",
       "mcp:notion-calendar-list-contacts",
       "mcp:notion-calendar-list-coworkers-events",
+      "mcp:notion-calendar-update-events",
+      "mcp:notion-complete-mcp-setup",
       "mcp:notion-connector-search",
+      "mcp:notion-convert-page-to-skill",
+      "mcp:notion-create-comment",
+      "mcp:notion-create-suggested-edit",
+      "mcp:notion-delete-comment",
+      "mcp:notion-delete-databases",
+      "mcp:notion-delete-pages",
+      "mcp:notion-download-attachment",
+      "mcp:notion-download-skill",
+      "mcp:notion-get-file-download-urls",
       "mcp:notion-get-users",
       "mcp:notion-list-private-pages",
       "mcp:notion-list-session-events",
       "mcp:notion-memory-search",
+      "mcp:notion-move-pages",
       "mcp:notion-query-sessions",
       "mcp:notion-read-session-event",
+      "mcp:notion-restore-version",
       "mcp:notion-search-sessions",
+      "mcp:notion-send-message-to-session",
+      "mcp:notion-set-comment-reaction",
+      "mcp:notion-spawn-session",
+      "mcp:notion-stop-session",
+      "mcp:notion-update-comment",
+      "mcp:notion-update-skill-settings",
+      "mcp:notion-upload-skill",
       "revoke",
     ])
   })
@@ -120,7 +175,9 @@ describe("the capabilities manifest", () => {
       method: "events_list",
       input: { source: "pages" },
       service: { id: "notion.pages", label: "Notion pages" },
+      category: "document",
       operations: ["notion-get-self", "notion-search"],
+      signals: ["bus"],
       cadence: { suggestMinutes: 10 },
       private: true,
       cost: { class: "free" },
@@ -139,6 +196,34 @@ describe("the capabilities manifest", () => {
       input: { source: "calendar" },
       service: { id: "notion.calendar", label: "Notion calendar" },
       operations: ["notion-calendar-list-events"],
+      params: {
+        from: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          pattern: ISO_TIME_PATTERN,
+          relative: true,
+          default: "now",
+          describe: "The window's start, as an ISO date-time with an offset, or a relative time. Without it the window starts now.",
+        },
+        to: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          pattern: ISO_TIME_PATTERN,
+          relative: true,
+          describe: "The window's end, as an ISO date-time with an offset, or a relative time. Without it the window ends seven days after it starts.",
+        },
+        time_zone: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+          pattern: TIME_ZONE_PATTERN,
+          default: "UTC",
+          binding: { kind: "authority", capability: "notion.calendar.time_zone" },
+          describe: "The IANA time zone the agenda is read in, such as Europe/London. Default UTC.",
+        },
+      },
       signals: ["bus"],
       private: true,
       cost: { class: "free" },
@@ -153,8 +238,48 @@ describe("the capabilities manifest", () => {
     expect(databases?.method).toBe("databases_read")
     expect(databases?.input).toEqual({ source: "databases" })
     expect(databases?.category).toBe("document")
+    expect(databases?.private).toBe(true)
+    expect(databases?.signals).toEqual(["bus"])
     expect(databases?.operations).toEqual([DATABASES_OPERATIONS[0], DATABASES_OPERATIONS[1]])
     expect(databases?.maxBytes).toBe(DATABASES_MAX_BYTES)
+    expect(databases?.scope).toEqual({
+      keys: [
+        {
+          key: "databases",
+          kind: "opaque",
+          cardinality: { min: 1, max: 64 },
+          describe:
+            "The confirmed data source ids or URLs, as a 1 to 64 item array of exact strings, including URLs over 200 characters. A rows read must name one; a listing shows only matching ids or URLs.",
+        },
+      ],
+      describe: "The databases to read, by data source id or URL. Reading every database requires whole-source consent.",
+    })
+    expect(databases?.params).toMatchObject({
+      database: {
+        type: "string",
+        minLength: 1,
+        maxLength: 2048,
+        pattern: DATABASE_PATTERN,
+        binding: { kind: "authority", capability: "notion.databases.database" },
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 100,
+        default: 50,
+        binding: { kind: "authority", capability: "notion.databases.limit" },
+      },
+    })
+    expect(calendar?.params).toMatchObject({
+      from: { type: "string", pattern: ISO_TIME_PATTERN, relative: true, default: "now" },
+      to: { type: "string", pattern: ISO_TIME_PATTERN, relative: true },
+      time_zone: {
+        type: "string",
+        pattern: TIME_ZONE_PATTERN,
+        default: "UTC",
+        binding: { kind: "authority", capability: "notion.calendar.time_zone" },
+      },
+    })
 
     // Every snapshot's category is the one the contract settles for it, declared or derived.
     for (const source of manifest.sources) expect(sourceCategoryOf(source)).toBeDefined()
@@ -173,6 +298,67 @@ describe("the capabilities manifest", () => {
     expect(resolveAccount(plan.value.accounts, {})).toMatchObject({ ok: false, code: "ACCOUNT_REQUIRED" })
     expect(resolveAccount(plan.value.accounts, { account: "nobodyhere" })).toMatchObject({ ok: false, code: "ACCOUNT_UNKNOWN" })
     expect(resolveAccount(plan.value.accounts, { account: "work" })).toEqual({ ok: true, alias: "work" })
+  })
+
+  test("every action carries its title, description and reversibility, and every rendered form field has a title", () => {
+    for (const action of manifest.actions) {
+      expect(action.title.trim().length, action.id).toBeGreaterThan(0)
+      expect(action.description.trim().length, action.id).toBeGreaterThan(0)
+      expect(typeof action.reversible, action.id).toBe("boolean")
+      expect(action.effects.length, action.id).toBeGreaterThan(0)
+      const walk = (schema: unknown, path: string): void => {
+        if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return
+        const entry = schema as Record<string, unknown>
+        const properties = entry["properties"]
+        if (typeof properties === "object" && properties !== null && !Array.isArray(properties)) {
+          for (const [key, field] of Object.entries(properties as Record<string, unknown>)) {
+            expect((field as { title?: unknown } | null)?.title, `${action.id} ${path}.${key}`).toEqual(expect.any(String))
+            walk(field, `${path}.${key}`)
+          }
+        }
+        walk(entry["items"], `${path}[]`)
+      }
+      walk(action.input, "input")
+      expect(typeof action.output, action.id).toBe("object")
+    }
+  })
+
+  test("separates the full manifest hash from the conservative consent projection", () => {
+    const base = manifestHash(manifest)
+    const consent = consentHash(manifest)
+    expect(base).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(consent).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(base).not.toBe(consent)
+
+    interface MutableManifest {
+      plugin: { title: string; summary: string; icons: { src: string; type: string }[] }
+      sources: { service?: { id: string; label: string }; private: boolean; category: string; signals: string[]; scope: { describe: string } }[]
+      actions: { title: string; effects: string[]; reversible: boolean; undo?: string }[]
+      methods: Record<string, { effect?: string }>
+    }
+    const display = structuredClone(manifest) as unknown as MutableManifest
+    display.plugin.title = "Notion connector"
+    display.plugin.summary = "A different display summary."
+    display.plugin.icons[0]!.src = "assets/icon.svg"
+    display.sources[0]!.service!.label = "Pages feed"
+    expect(manifestHash(display)).not.toBe(base)
+    expect(consentHash(display)).toBe(consent)
+    expect(JSON.stringify(consentProjection(display))).not.toContain("Notion connector")
+
+    for (const change of [
+      (m: MutableManifest) => { m.sources[0]!.private = false },
+      (m: MutableManifest) => { m.sources[0]!.category = "web" },
+      (m: MutableManifest) => { m.sources[0]!.signals = ["webhook"] },
+      (m: MutableManifest) => { m.sources[2]!.scope.describe = "Changed wording." },
+      (m: MutableManifest) => { m.actions[1]!.effects = ["irreversible"] },
+      (m: MutableManifest) => { m.actions[1]!.title = "Different title" },
+      (m: MutableManifest) => { m.methods["mcp:notion-search"]!.effect = "ask" },
+      (m: MutableManifest) => { m.actions[0]!.reversible = true; m.actions[0]!.undo = "notion.comment" },
+    ]) {
+      const candidate = structuredClone(manifest) as unknown as MutableManifest
+      change(candidate)
+      expect(consentHash(candidate)).not.toBe(consent)
+    }
   })
 
   test("has skill descriptions within the fixed-context budget", () => {

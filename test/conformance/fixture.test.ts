@@ -8,6 +8,7 @@ import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
 import { ACTIONS } from "../../src/actions.ts"
 import { manifest, PACKAGE, version } from "../../src/manifest.ts"
+import { manifestHash as hashManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { createStatus } from "../../src/handlers/status.ts"
 import { calendarAgendaHandler } from "../../src/handlers/calendar.ts"
 import { databasesReadHandler } from "../../src/handlers/databases.ts"
@@ -95,7 +96,7 @@ async function recorded() {
     databases_read: databasesReadHandler(provider, () => NOW),
     plan_revoke: planRevokeHandler(),
     revoke: revokeHandler({ clearIdentity: (alias) => cache.clear(alias) }),
-    ...actionHandlers(provider),
+    ...actionHandlers(provider, cache, () => NOW),
   }
 
   const probeWork = await handlers.probe.run({ source: "pages" }, methodCall("work"))
@@ -205,7 +206,12 @@ async function recorded() {
     events: { emitted: [...new Set([...emitted, ...committed])], status: statusAnswer },
     actions,
     grants: heldGrants() ?? recordedGrants(),
-    rpc: { inputs: rpcInputs },
+    rpc: {
+      inputs: rpcInputs,
+      calls: Object.entries(manifest.methods)
+        .filter(([method, item]) => !method.startsWith("mcp:") && item.class !== "read")
+        .map(([method]) => ({ method, ask: "denied", expect: { code: "PERMISSION_DENIED" } })),
+    },
     namespace: manifest.plugin.summary,
   }
 
@@ -241,13 +247,13 @@ function recordedGrants(): unknown {
   const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString()
   const audience = PACKAGE
   const consumer = "consumer:fixture"
-  const manifestHash = `sha256:${"a".repeat(64)}`
+  const installedHash = hashManifest(manifest)
   const now = 1_800_000_000
   const action = "notion.comment"
   const input = ACTION_INPUT[action] as Readonly<Record<string, unknown>>
-  const base = { key, kid: "host_2026_12", audience, consumer, capability: "commit_comment", account: "work", act: action, manifest: manifestHash, cfm: true as const }
+  const base = { key, kid: "host_2026_12", audience, consumer, capability: "notion.commit_comment", account: "work", act: action, manifest: installedHash, cfm: true as const }
   const token = signGrant({ ...base, input, iat: now - 5, exp: now + 55, jti: "notion_comment_valid_1" })
-  const request = { act: action, actions: { [action]: "required" }, audience, consumer, capability: "commit_comment", account: "work", scope: {}, manifest: manifestHash, now }
+  const request = { act: action, actions: { [action]: "required" }, audience, consumer, capability: "notion.commit_comment", account: "work", scope: {}, manifest: installedHash, now }
   return {
     publicKey: publicPem,
     cases: [
