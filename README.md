@@ -111,13 +111,13 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 OpenCode `2.6.7` and a Notion account.
 
-Install `v0.0.0-beta.1`:
+Install `v0.0.0-beta.2`:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.2
 ```
 
-Start a new session, run `/connect`, choose **Notion**, and ask the agent to call the plugin's `status` tool. It
+Start a new session, open `/mcps`, choose `notion` (or `notion-<alias>`) and sign in, or run `opencode mcp auth notion`. In an app that has no `/mcps`, open its list of MCP servers in the settings and sign in there. Then ask the agent to call the plugin's `status` tool. It
 reports each alias, its MCP server, its state and one next step.
 [Quick start](docs/getting-started/quickstart.md) reads a page and a page of edits.
 
@@ -151,7 +151,7 @@ python3 -m venv .cache/docs-venv
 
 ## Release
 
-`v0.0.0-beta.1` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `release.yml`. The release steps are in [Release](docs/development/release.md).
 
 ## Licence

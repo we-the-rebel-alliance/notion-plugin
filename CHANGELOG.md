@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.0-beta.2 (2026-12-27)
+- **Sign-in instructions:** name `/mcps` with the server name (`notion` or `notion-<alias>`) and `opencode mcp auth <server>`.
+- **Connecting status:** `status` reports a server that is still connecting as `error` with reason `the server is still connecting` and next step `Ask again in a few seconds.`, and emits no account event for it.
+
 ## 0.0.0-beta.1 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`.

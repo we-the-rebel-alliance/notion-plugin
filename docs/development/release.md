@@ -4,7 +4,7 @@ Releases are tags, not npm packages. A consumer pins the tag.
 
 ## Beta release
 
-`v0.0.0-beta.1` is a beta release for OpenCode 2.6.7, with `capabilities.version: 2` and `tested` empty pending stock
+`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7, with `capabilities.version: 2` and `tested` empty pending stock
 binary qualification.
 
 ## Prepare
@@ -27,5 +27,5 @@ the conformance report and `SHA256SUMS`.
 A Git install does not update by itself: remove the exact tag you installed and add the next one.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.1
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.2
 ```

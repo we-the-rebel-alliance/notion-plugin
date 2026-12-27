@@ -25,8 +25,8 @@ Two aliases, each empty because the vendor's MCP server holds the sign-in:
 { "accounts": { "work": {}, "personal": {} } }
 ```
 
-An alias map only names the accounts; it never holds a token. Sign each alias in with `/connect` or
-`opencode mcp auth notion-work`, and the vendor's server keeps the credential.
+An alias map only names the accounts; it never holds a token. Sign each alias in via `/mcps` (choosing `notion` or
+`notion-<alias>`) or `opencode mcp auth notion-work`, and the vendor's server keeps the credential.
 
 The plugin targets OpenCode `2.6.7`. Another version is not refused: the plugin starts and `status` reports it as
 untested. Only a missing host function refuses, naming it. `allowUntestedHost` is accepted and has no effect.

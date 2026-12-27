@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/notion-plugin 0.0.0-beta.1. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/notion-plugin 0.0.0-beta.2. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -28700,7 +28700,8 @@ function upstreamFailed(tool, reason, mode = "read") {
 }
 function connectionFailure(status, tool, alias) {
   if (status === "needs_auth" || status === "needs_client_registration") {
-    return failure4("NEEDS_SIGN_IN", `The ${alias} account is not signed in to Notion`, `Run /connect and choose Notion${alias === "default" ? "" : ` (${alias})`}, then call the method again.`);
+    const server = accountName("notion", alias);
+    return failure4("NEEDS_SIGN_IN", `The ${alias} account is not signed in to Notion`, `Open /mcps, choose ${server} and sign in, or run: opencode mcp auth ${server}`);
   }
   if (status === "connected") return failure4("UNAVAILABLE", `The Notion server for ${alias} does not list ${tool}`, "Run /notion status; a workspace connection lists only the tools its admin chose.");
   const state = status === void 0 ? "is not registered" : status === "pending" ? "is still connecting" : status === "disabled" ? "is disabled" : "could not connect";
@@ -31526,6 +31527,8 @@ async function signalsOf(deps) {
       signals[alias] = { state: "ready", server: name, ...owner === void 0 ? {} : { owner } };
     } else if (status === "needs_auth") {
       signals[alias] = { state: "needs_sign_in", server: name, ...owner === void 0 ? {} : { owner } };
+    } else if (status === "pending") {
+      signals[alias] = { state: "error", reason: "the server is still connecting", server: name, ...owner === void 0 ? {} : { owner } };
     } else {
       const detail2 = typeof server.status === "object" && server.status !== null && "error" in server.status && typeof server.status.error === "string" ? server.status.error : void 0;
       const reason = detail2 === void 0 ? `${name} is ${status}` : `${name}: ${detail2}`;
@@ -31547,8 +31550,9 @@ function createStatus(deps) {
       problems.push(redactReason(`UNAVAILABLE: the account states could not be read (${reason}). Next step: restart OpenCode and run /notion status again.`));
       accounts = accountStatuses(profiles, {});
     }
-    telemetry.record(accounts, trace);
-    return statusAnswer({
+    const isConnecting = (account) => account.state === "error" && account.reason === "the server is still connecting";
+    telemetry.record(accounts.filter((account) => !isConnecting(account)), trace);
+    const answer = statusAnswer({
       manifest: deps.manifest,
       version: deps.version,
       hostVersion: deps.hostVersion,
@@ -31556,6 +31560,10 @@ function createStatus(deps) {
       problems,
       unguardedAgents: unguardedAgents2
     });
+    if (accounts.some(isConnecting) && problems.length === 0 && unguardedAgents2.ok) {
+      return { ...answer, state: "error", nextStep: "Ask again in a few seconds." };
+    }
+    return answer;
   };
   return {
     handler: {
@@ -31788,6 +31796,7 @@ function watchAccountStatus(ctx, aliases, emit2, forget = () => {
     const entry = (await ctx.mcp.list()).data.find((candidate) => candidate.name === server);
     const state = stateOf(entry?.status.status);
     if (state !== "ready") forget(alias);
+    if (entry?.status.status === "pending") return;
     await emit2("account", { account: alias, state });
   };
   const watching = (async () => {
