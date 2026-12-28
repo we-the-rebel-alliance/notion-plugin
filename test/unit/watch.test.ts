@@ -46,7 +46,7 @@ describe("the account watcher", () => {
 
   test("maps connected, needs_auth and any other state", async () => {
     const states: string[] = []
-    const forgotten: string[] = []
+    const forgotten: [string, string][] = []
     for (const status of ["connected", "needs_auth", "failed"]) {
       let first: () => void = () => {}
       const one = new Promise<void>((resolve) => {
@@ -59,29 +59,32 @@ describe("the account watcher", () => {
           states.push(data.state)
           first()
         },
-        (alias) => forgotten.push(alias),
+        (alias, state) => forgotten.push([alias, state]),
       )
       await one
       await stop()
     }
     expect(states).toEqual(["ready", "needs_sign_in", "error"])
-    expect(forgotten).toEqual(["work", "work"])
+    expect(forgotten).toEqual([
+      ["work", "needs_sign_in"],
+      ["work", "error"],
+    ])
   })
 
-  test("emits no account event while a server is pending, and forgets the identity that may change", async () => {
+  test("emits no account event while a server is pending, and forgets only with error state", async () => {
     const emitted: unknown[] = []
-    const forgotten: string[] = []
+    const forgotten: [string, string][] = []
     const stop = watchAccountStatus(
       context([{ name: "notion-work", status: { status: "pending" } }], [{ type: "mcp.status.changed", data: { server: "notion-work" } }]),
       ["work"],
       async (_event, data) => {
         emitted.push(data)
       },
-      (alias) => forgotten.push(alias),
+      (alias, state) => forgotten.push([alias, state]),
     )
     await new Promise((resolve) => setTimeout(resolve, 25))
     await stop()
     expect(emitted).toEqual([])
-    expect(forgotten).toEqual(["work"])
+    expect(forgotten).toEqual([["work", "error"]])
   })
 })

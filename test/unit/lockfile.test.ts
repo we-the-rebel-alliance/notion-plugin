@@ -39,7 +39,7 @@ describe("the lockfile's plugin-contract", () => {
     if (ref.startsWith("v")) {
       expect(entry?.version).toBe(ref.replace(/^v/, ""))
     } else {
-      expect(entry?.version).toBe("0.0.0-beta.5")
+      expect(entry?.version).toBe("0.0.0-beta.7")
       expect(entry?.resolved).toBe(`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#${ref}`)
     }
     expect(entry?.resolved).toMatch(/^git\+https:\/\/github\.com\/we-the-rebel-alliance\/plugin-contract\.git#[0-9a-f]{40}$/)

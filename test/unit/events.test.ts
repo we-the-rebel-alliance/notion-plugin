@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest"
+import { encodeBoundCursor } from "@we-the-rebel-alliance/plugin-contract/cursor"
 import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
 import { eventsHandler, listEvents, SOURCE } from "../../src/handlers/events.ts"
 import { manifest } from "../../src/manifest.ts"
@@ -507,7 +508,7 @@ describe("events_list", () => {
 })
 
 describe("cursor identity instance binding", () => {
-  test("refuses an old cursor after an alias is cleared or replaced before any provider call", async () => {
+  test("refuses an old cursor after an owner swap before any search call", async () => {
     const mutable = {
       ...WORKSPACES.work,
       user: { ...WORKSPACES.work.user },
@@ -524,7 +525,7 @@ describe("cursor identity instance binding", () => {
     await expect(handler.run({ source: "pages", cursor: first.cursor }, methodCall("work"))).rejects.toSatisfy(
       (error: unknown) => codeOf(error) === "CURSOR_INVALID",
     )
-    expect(fake.calls.slice(before)).toEqual([])
+    expect(fake.calls.slice(before).map((call) => call.tool)).toEqual(["notion-get-self"])
 
     const replacement = (await handler.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))) as { cursor: string }
     const afterReplacement = fake.calls.length
@@ -591,46 +592,60 @@ describe("cursor identity instance binding", () => {
     expect(again.events).toEqual([])
   })
 
-  test("keeps strict revision matching across restarts so higher pre-restart revisions are not accepted after restart or clears", async () => {
-    const fake0 = createFakeTools({ workspaces: WORKSPACES })
-    const provider0 = createProvider({ tool: fake0.tool, mcp: fake0.mcp, owned: () => true })
-    const handler0 = eventsHandler(provider0, identities(), () => NOW)
-    const rev0 = (await handler0.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))) as { cursor: string; events: unknown[] }
-    expect(rev0.events.length).toBeGreaterThan(0)
+  test("omits in-memory rev so cursors survive restarts across differing transition counts, and still decodes prior rev cursors", async () => {
+    const fakeA = createFakeTools({ workspaces: WORKSPACES })
+    const providerA = createProvider({ tool: fakeA.tool, mcp: fakeA.mcp, owned: () => true })
+    const cacheA = identities()
+    for (let index = 0; index < 5; index += 1) cacheA.clear("work")
+    expect(cacheA.revision("work")).toBe(5)
+    const handlerA = eventsHandler(providerA, cacheA, () => NOW)
+    const fromA = (await handlerA.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))) as { cursor: string; events: unknown[] }
+    expect(fromA.events.length).toBeGreaterThan(0)
+    const envelopeA = JSON.parse(Buffer.from(fromA.cursor, "base64url").toString("utf8")) as Record<string, unknown>
+    expect(envelopeA).not.toHaveProperty("rev")
+    expect(envelopeA["iss"]).toBe("notion-workspace:ws-work")
+    expect(envelopeA["sub"]).toBe("notion:u-ana")
 
-    // Clean restart at the same revision (0) and same (account, issuer, subject) resumes normally.
-    const fakeSame = createFakeTools({ workspaces: WORKSPACES })
-    const providerSame = createProvider({ tool: fakeSame.tool, mcp: fakeSame.mcp, owned: () => true })
-    const handlerSame = eventsHandler(providerSame, identities(), () => NOW)
-    const resumed = (await handlerSame.run({ source: "pages", cursor: rev0.cursor }, methodCall("work"))) as { events: unknown[]; more: boolean }
+    // Fresh Identities instance with 0 transitions accepts the cursor cleanly.
+    const fakeB = createFakeTools({ workspaces: WORKSPACES })
+    const providerB = createProvider({ tool: fakeB.tool, mcp: fakeB.mcp, owned: () => true })
+    const cacheB = identities()
+    expect(cacheB.revision("work")).toBe(0)
+    const handlerB = eventsHandler(providerB, cacheB, () => NOW)
+    const resumed = (await handlerB.run({ source: "pages", cursor: fromA.cursor }, methodCall("work"))) as { events: unknown[]; more: boolean; cursor: string }
     expect(resumed.events).toEqual([])
     expect(resumed.more).toBe(false)
 
-    // A cursor issued at a higher revision (rev: 2) is strictly refused after a restart where revision resets to 0.
-    const fake1 = createFakeTools({ workspaces: WORKSPACES })
-    const provider1 = createProvider({ tool: fake1.tool, mcp: fake1.mcp, owned: () => true })
-    const cache1 = identities()
-    cache1.clear("work")
-    cache1.clear("work")
-    expect(cache1.revision("work")).toBe(2)
-    const handler1 = eventsHandler(provider1, cache1, () => NOW)
-    const rev2 = (await handler1.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))) as { cursor: string }
+    // Previously persisted cursor containing `"rev": 5` still resumes for the same issuer, subject and account.
+    const legacyCursor = encodeBoundCursor(
+      {
+        plugin: "notion",
+        source: SOURCE,
+        account: "work",
+        scope: { accountInstance: [JSON.stringify(["notion-workspace:ws-work", "notion:u-ana", "work", 5])] },
+      },
+      { a: "work", t: NOW - 3_600_000, i: "~", rev: 5, iss: "notion-workspace:ws-work", sub: "notion:u-ana" },
+    )
+    const fromLegacy = (await handlerB.run({ source: "pages", cursor: legacyCursor }, methodCall("work"))) as { cursor: string; events: unknown[] }
+    expect(fromLegacy.events).toEqual([])
+    const nextEnvelope = JSON.parse(Buffer.from(fromLegacy.cursor, "base64url").toString("utf8")) as Record<string, unknown>
+    expect(nextEnvelope).not.toHaveProperty("rev")
 
-    const fake2 = createFakeTools({ workspaces: WORKSPACES })
-    const provider2 = createProvider({ tool: fake2.tool, mcp: fake2.mcp, owned: () => true })
-    const cache2 = identities()
-    expect(cache2.revision("work")).toBe(0)
-    const handler2 = eventsHandler(provider2, cache2, () => NOW)
-    await expect(handler2.run({ source: "pages", cursor: rev2.cursor }, methodCall("work"))).rejects.toSatisfy(
+    // A different issuer, subject or account is still rejected even when `rev` is present.
+    await expect(handlerB.run({ source: "pages", cursor: legacyCursor }, methodCall("personal"))).rejects.toSatisfy(
       (error: unknown) => codeOf(error) === "CURSOR_INVALID",
     )
-    expect(fake2.calls).toEqual([])
-
-    // Even after one clear (revision: 1), rev: 2 is still strictly refused before any provider call.
-    cache2.clear("work")
-    await expect(handler2.run({ source: "pages", cursor: rev2.cursor }, methodCall("work"))).rejects.toSatisfy(
+    const swappedFake = createFakeTools({
+      workspaces: {
+        work: { ...WORKSPACES.work, id: "ws-other", user: { ...WORKSPACES.work.user, id: "u-other" } },
+        personal: WORKSPACES.personal,
+      },
+    })
+    const swappedProvider = createProvider({ tool: swappedFake.tool, mcp: swappedFake.mcp, owned: () => true })
+    const swappedHandler = eventsHandler(swappedProvider, identities(), () => NOW)
+    await expect(swappedHandler.run({ source: "pages", cursor: legacyCursor }, methodCall("work"))).rejects.toSatisfy(
       (error: unknown) => codeOf(error) === "CURSOR_INVALID",
     )
-    expect(fake2.calls).toEqual([])
+    expect(swappedFake.calls.map((call) => call.tool)).toEqual(["notion-get-self"])
   })
 })

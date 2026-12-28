@@ -121,6 +121,9 @@ test(
       pushChange = push
     })
 
+    const previousStateHome = process.env["XDG_STATE_HOME"]
+    const stateHome = mkdtempSync(join(tmpdir(), "plugin-skill-state-"))
+    process.env["XDG_STATE_HOME"] = stateHome
     const project = mkdtempSync(join(tmpdir(), "plugin-skill-project-"))
     try {
       const host = (await OpenCode.create({
@@ -177,6 +180,9 @@ test(
         await host.close()
       }
     } finally {
+      if (previousStateHome === undefined) delete process.env["XDG_STATE_HOME"]
+      else process.env["XDG_STATE_HOME"] = previousStateHome
+      rmSync(stateHome, { recursive: true, force: true })
       rmSync(project, { recursive: true, force: true })
     }
   },

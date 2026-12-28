@@ -114,7 +114,7 @@
                 "hash": "sha256:b6c7acffe7908f3299a3544ed602c997491afe97094bd2dbee156979da855f9a"
               }
             ],
-            "cursor": "eyJ2IjoyLCJzIjoicGFnZXMiLCJiIjoiMjg4ZjNiOTRiNjM4MDNjNCIsImEiOiJ3b3JrIiwidCI6MTc5NTE3NTM0MDAwMCwiaSI6In4iLCJyZXYiOjAsImlzcyI6Im5vdGlvbi13b3Jrc3BhY2U6d3Mtd29yayIsInN1YiI6Im5vdGlvbjp1LWFuYSJ9",
+            "cursor": "eyJ2IjoyLCJzIjoicGFnZXMiLCJiIjoiYWRhMDFhNDQzOGIyNGQ5YyIsImEiOiJ3b3JrIiwidCI6MTc5NTE3NTM0MDAwMCwiaSI6In4iLCJpc3MiOiJub3Rpb24td29ya3NwYWNlOndzLXdvcmsiLCJzdWIiOiJub3Rpb246dS1hbmEifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/notion-plugin",
@@ -175,7 +175,7 @@
                 "hash": "sha256:bb267a0bb7ea93d553bc56e3ce90417c316a514269c0b6b94ac21f8e95d385b8"
               }
             ],
-            "cursor": "eyJ2IjoyLCJzIjoicGFnZXMiLCJiIjoiN2EwYWNhMmI5NTMyZGMxZiIsImEiOiJwZXJzb25hbCIsInQiOjE3OTUxNzUzNDAwMDAsImkiOiJ-IiwicmV2IjowLCJpc3MiOiJub3Rpb24td29ya3NwYWNlOndzLXBlcnNvbmFsIiwic3ViIjoibm90aW9uOnUtYW5hLWhvbWUifQ",
+            "cursor": "eyJ2IjoyLCJzIjoicGFnZXMiLCJiIjoiNmIyM2JjMWU3MDgyM2JkNCIsImEiOiJwZXJzb25hbCIsInQiOjE3OTUxNzUzNDAwMDAsImkiOiJ-IiwiaXNzIjoibm90aW9uLXdvcmtzcGFjZTp3cy1wZXJzb25hbCIsInN1YiI6Im5vdGlvbjp1LWFuYS1ob21lIn0",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/notion-plugin",
@@ -197,7 +197,7 @@
               "label": "Ana Silva"
             },
             "events": [],
-            "cursor": "eyJ2IjoyLCJzIjoicGFnZXMiLCJiIjoiMjg4ZjNiOTRiNjM4MDNjNCIsImEiOiJ3b3JrIiwidCI6MTc5NTE3NTM0MDAwMCwiaSI6In4iLCJyZXYiOjAsImlzcyI6Im5vdGlvbi13b3Jrc3BhY2U6d3Mtd29yayIsInN1YiI6Im5vdGlvbjp1LWFuYSJ9",
+            "cursor": "eyJ2IjoyLCJzIjoicGFnZXMiLCJiIjoiYWRhMDFhNDQzOGIyNGQ5YyIsImEiOiJ3b3JrIiwidCI6MTc5NTE3NTM0MDAwMCwiaSI6In4iLCJpc3MiOiJub3Rpb24td29ya3NwYWNlOndzLXdvcmsiLCJzdWIiOiJub3Rpb246dS1hbmEifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/notion-plugin",
@@ -441,7 +441,7 @@
     ],
     "status": {
       "name": "notion",
-      "version": "0.0.0-beta.7",
+      "version": "0.0.0-beta.8",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",

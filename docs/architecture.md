@@ -45,8 +45,8 @@ or not registered is `UNAVAILABLE` with the next step. Notion's own read error i
 `retry_after_seconds` when it names one) or `UNAVAILABLE`; a write error is treated as an uncertain outcome whose next
 step asks the person to inspect Notion before planning another change. A permission refusal is `PERMISSION_DENIED`.
 
-A cursor is bound to the plugin, source, alias and exact resolved identity instance (workspace issuer, provider
-subject and alias instance revision); alias replacement, identity drift or an old cursor refuses with `CURSOR_INVALID`
+A cursor is bound to the plugin, source, alias and exact resolved identity instance (workspace issuer and provider
+subject); alias replacement, identity drift or an old cursor refuses with `CURSOR_INVALID`
 before any provider search call. Clearing an alias retires its pending identity read and rejects resolution from before
 the clear, so a late answer can never repopulate the cache.
 
@@ -89,12 +89,17 @@ invalidation or automatic retry.
 
 ## What is cached
 
-The only cache is the per-alias identity: the owner and workspace from a `notion-get-self` read, held for the plugin
-instance. `probe`, `events_list` and action previews share it, concurrent readers of one alias share one read, and a
-failed, cleared or superseded read is kept by nobody; clearing an alias rejects an in-flight resolution instead of
-returning its stale identity. Action commits re-read the current identity before dispatch and refuse on mismatch. The
-account watcher clears one alias when its server leaves the connected state; revoke clears it explicitly. The cache
-never holds page content and never reaches disk.
+The only cache is the per-alias identity: the owner and workspace identifiers and labels from a `notion-get-self` read,
+held in memory for the plugin instance. `probe`, `events_list` and action previews share it, concurrent readers of one
+alias share one read, and a failed, cleared or superseded read is kept by nobody; clearing an alias rejects an in-flight
+resolution instead of returning its stale identity. Action commits re-read the current identity before dispatch and
+refuse on mismatch. The plugin also persists `{ owner, workspace }` owner metadata per alias under
+`$XDG_STATE_HOME/notion/owners` (or `~/.local/state/notion/owners`, directory mode `0700`, files mode `0600`) so
+`status` can display known owner details across restarts while connected. Persisted metadata never populates the
+verified in-memory identity cache, so reads and writes still perform a live `notion-get-self` verification after a
+restart. Transient `clear()` calls keep persisted metadata on disk across MCP reconnects; `needs_auth`,
+`needs_sign_in`, explicit `forget()`, account removal, revoke and identity drift delete it. The cache holds no
+credentials and no page content.
 
 ## OpenCode APIs used
 

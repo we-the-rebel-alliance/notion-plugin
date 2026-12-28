@@ -318,14 +318,22 @@ async function walk(read: Pick<NotionReader, "search">, after: Key, by: Author, 
 }
 
 /** What a cursor is bound to: this plugin, its one source, the account alias and the exact resolved identity instance. */
-const bindingOf = (account: string, identity: Identity, revision: number): CursorBinding => ({
+const bindingOf = (account: string, identity: Identity): CursorBinding => ({
+  plugin: "notion",
+  source: SOURCE,
+  account,
+  scope: { accountInstance: [JSON.stringify([identityInstance(identity).issuer, identityInstance(identity).subject, account])] },
+})
+
+/** Binding shape for previously persisted cursors that included an in-memory `rev` number; identity checks stay strict. */
+const priorBindingOf = (account: string, identity: Identity, revision: number): CursorBinding => ({
   plugin: "notion",
   source: SOURCE,
   account,
   scope: { accountInstance: [JSON.stringify([identityInstance(identity).issuer, identityInstance(identity).subject, account, revision])] },
 })
 
-/** The base64url cursor envelope, read only for a preflight revision check before any provider call. */
+/** The base64url cursor envelope, read only for a preflight check before any provider call. */
 const CURSOR_BODY = /^[A-Za-z0-9_-]{1,1024}$/
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -340,14 +348,13 @@ function cursorEnvelope(cursor: string): Record<string, unknown> | undefined {
 }
 
 /**
- * Refuses a cursor that belongs to another alias, a superseded alias instance, or has been tampered with, before any
- * identity or search call. Revision matching stays strict so a cursor from a higher pre-restart revision cannot revive
- * after a restart or be accepted after later in-process clears.
+ * Refuses a cursor that belongs to another alias or source, lacks identity binding fields, or is malformed, before any
+ * identity or search call. In-memory revision counters are ignored so cursors survive restarts and reconnects.
  */
-function preflightCursor(cursor: string, account: string, revision: number): void {
+function preflightCursor(cursor: string, account: string): void {
   const state = cursorEnvelope(cursor)
   if (state === undefined) throw cursorInvalid()
-  if (state["s"] !== SOURCE || state["a"] !== account || state["rev"] !== revision) throw cursorInvalid()
+  if (state["s"] !== SOURCE || state["a"] !== account) throw cursorInvalid()
   const iss = state["iss"]
   const sub = state["sub"]
   if (typeof iss !== "string" || typeof sub !== "string") throw cursorInvalid()
@@ -359,15 +366,20 @@ interface CursorState {
 }
 
 /** The position and any pending backward-walk checkpoints a cursor holds for `account` and its resolved identity instance, or CURSOR_INVALID. */
-function positionOf(cursor: string, account: string, identity: Identity, revision: number): CursorState {
+function positionOf(cursor: string, account: string, identity: Identity): CursorState {
   const expected = identityInstance(identity)
-  const decoded = decodeBoundCursor(bindingOf(account, identity, revision), cursor)
+  let decoded = decodeBoundCursor(bindingOf(account, identity), cursor)
+  if (!decoded.ok) {
+    const rawRev = cursorEnvelope(cursor)?.["rev"]
+    if (typeof rawRev === "number" && Number.isSafeInteger(rawRev) && rawRev >= 0) {
+      decoded = decodeBoundCursor(priorBindingOf(account, identity, rawRev), cursor)
+    }
+  }
   if (!decoded.ok) throw cursorInvalid()
   const { state } = decoded
   const [t, i] = [state["t"], state["i"]]
   if (
     state["a"] !== account ||
-    state["rev"] !== revision ||
     state["iss"] !== expected.issuer ||
     state["sub"] !== expected.subject ||
     typeof t !== "number" ||
@@ -436,9 +448,9 @@ function toEvent(account: string, edited: Edited): SourceEvent {
  * with no events so progress is kept without re-emitting newer pages endlessly; when no progress was made, it throws
  * `RATE_LIMITED` with `retryAfterSec` when available.
  */
-export async function listEvents(read: Pick<NotionReader, "search">, account: string, identity: Identity, request: EventsListRequest, now: number, revision = 0): Promise<EventsListResult> {
+export async function listEvents(read: Pick<NotionReader, "search">, account: string, identity: Identity, request: EventsListRequest, now: number): Promise<EventsListResult> {
   const decoded: CursorState =
-    request.cursor !== undefined ? positionOf(request.cursor, account, identity, revision) : { position: { t: startTime(request, now), i: "" }, ceilings: [] }
+    request.cursor !== undefined ? positionOf(request.cursor, account, identity) : { position: { t: startTime(request, now), i: "" }, ceilings: [] }
   const after = decoded.position
   const ceilings = decoded.ceilings
   const ceil = ceilings[0]
@@ -453,12 +465,11 @@ export async function listEvents(read: Pick<NotionReader, "search">, account: st
       a: account,
       t: position.t,
       i: position.i,
-      rev: revision,
       iss: instance.issuer,
       sub: instance.subject,
     }
     const kept = prefit ? nextCeilings : fitCeilings(base, position.t, nextCeilings)
-    return encodeBoundCursor(bindingOf(account, identity, revision), kept.length === 0 ? base : { ...base, h: kept })
+    return encodeBoundCursor(bindingOf(account, identity), kept.length === 0 ? base : { ...base, h: kept })
   }
   if (after.t > end) return eventsListResult(pageIdentity, [], cursorAt(after), false, { plugin: PACKAGE, asOf })
 
@@ -477,7 +488,7 @@ export async function listEvents(read: Pick<NotionReader, "search">, account: st
   if (cut === true) {
     if (hasProgress) {
       const nextCeilings = fitCeilings(
-        { a: account, t: after.t, i: after.i, rev: revision, iss: instance.issuer, sub: instance.subject },
+        { a: account, t: after.t, i: after.i, iss: instance.issuer, sub: instance.subject },
         after.t,
         [pausedAt, ...ceilings],
       )
@@ -488,7 +499,7 @@ export async function listEvents(read: Pick<NotionReader, "search">, account: st
 
   if (pausedAt !== undefined && hasProgress) {
     const nextCeilings = fitCeilings(
-      { a: account, t: after.t, i: after.i, rev: revision, iss: instance.issuer, sub: instance.subject },
+      { a: account, t: after.t, i: after.i, iss: instance.issuer, sub: instance.subject },
       after.t,
       [pausedAt, ...ceilings],
     )
@@ -552,7 +563,7 @@ export async function listEvents(read: Pick<NotionReader, "search">, account: st
 /** The `events_list` handler: parse the input, read the alias's identity, and list one page. */
 export function eventsHandler(
   provider: { reader: (alias: string, call: MethodCall) => NotionReader },
-  identities: { resolve: (alias: string, read: () => Promise<Identity>) => Promise<Identity>; revision: (alias: string) => number },
+  identities: { resolve: (alias: string, read: () => Promise<Identity>) => Promise<Identity> },
   now: () => number = Date.now,
 ): MethodHandler {
   return {
@@ -564,11 +575,10 @@ export function eventsHandler(
       if (!parsed.ok) throw invalidInput(parsed.problems)
       const request = parsed.value as EventsListRequest
       if (request.source !== undefined && request.source !== SOURCE) throw sourceUnknown()
-      const revision = identities.revision(call.account)
-      if (request.cursor !== undefined) preflightCursor(request.cursor, call.account, revision)
+      if (request.cursor !== undefined) preflightCursor(request.cursor, call.account)
       const reader = provider.reader(call.account, call)
       const identity = await identities.resolve(call.account, () => reader.identity())
-      return listEvents(reader, call.account, identity, request, now(), revision)
+      return listEvents(reader, call.account, identity, request, now())
     },
   }
 }

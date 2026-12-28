@@ -21,7 +21,7 @@ import { planRevokeHandler, revokeHandler } from "./handlers/revoke.ts"
 import { createStatus } from "./handlers/status.ts"
 import { manifest, version } from "./manifest.ts"
 import { classifyNotionMcpCall, RAW_WRITE_ROUTES } from "./mcp-routes.ts"
-import { identities } from "./provider/identity.ts"
+import { defaultOwnersDir, identities } from "./provider/identity.ts"
 import { createProvider } from "./provider/notion.ts"
 import { readSkills, registerSkills } from "./skills.ts"
 import { registerStatusCommand } from "./status.ts"
@@ -92,7 +92,7 @@ export default Plugin.define({
     const options = ctx.options ?? {}
     const rootServer = manifest.plugin.name
     const accounts = await registerNotionAccounts(ctx, manifest, options)
-    const cache = identities()
+    const cache = identities({ ownersDir: defaultOwnersDir() })
     const owned = (alias: string) => accounts.owned(alias)
     const liveAliases = () => accounts.currentAliases()
     const ownedAliases = () => accounts.currentAliases().filter(owned)
@@ -133,7 +133,7 @@ export default Plugin.define({
       accounts_remove: accountsRemoveHandler({
         remove: (input) => accounts.remove(input),
         onRemoved: async (output) => {
-          cache.clear(output.alias)
+          cache.forget(output.alias)
           await syncSkillSurface()
         },
       }),
@@ -143,7 +143,7 @@ export default Plugin.define({
       databases_read: databasesReadHandler(provider),
       plan_revoke: planRevokeHandler(),
       revoke: revokeHandler({
-        clearIdentity: (alias) => cache.clear(alias),
+        clearIdentity: (alias) => cache.forget(alias),
         revokeAccount: async (alias) => {
           const server = accountName(rootServer, alias)
           const listed = await ctx.mcp.list().catch(() => undefined)
@@ -176,7 +176,10 @@ export default Plugin.define({
       ctx,
       ownedAliases,
       (event, data) => registration.bus.emit(event, data),
-      (alias) => cache.clear(alias),
+      (alias, state) => {
+        if (state === "needs_sign_in") cache.forget(alias)
+        else cache.clear(alias)
+      },
       syncSkillSurface,
     )
     const command = await registerStatusCommand(ctx, async () => {
