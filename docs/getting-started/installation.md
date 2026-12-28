@@ -11,17 +11,17 @@
 
 ## Install
 
-`v0.0.0-beta.8` is a beta release for OpenCode 2.6.7. Install it with:
+`v0.0.13` targets OpenCode 2.6.7. Install it with:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.8
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.13
 ```
 
 Start a new OpenCode session after the install. In `opencode.json`, the same entry is:
 
 ```json
 {
-  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.8"]
+  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.13"]
 }
 ```
 
@@ -31,7 +31,7 @@ Set options with the object form:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.0-beta.8",
+      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.13",
       "options": { "access": "ask-changes", "accounts": { "work": {}, "personal": {} } }
     }
   ]

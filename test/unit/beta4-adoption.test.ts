@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
-  ACCOUNTS_ADD_SCHEMA,
   ACCOUNTS_REMOVE_SCHEMA,
   DYNAMIC_ACCOUNTS_STORAGE_KEY,
   createQuietSurface,
@@ -11,7 +10,7 @@ import {
 import { refusalOf } from "@we-the-rebel-alliance/plugin-contract/register"
 import { describe, expect, test } from "vitest"
 import { registerNotionAccounts } from "../../src/accounts.ts"
-import { accountsAddHandler, accountsRemoveHandler } from "../../src/handlers/accounts-manage.ts"
+import { ACCOUNTS_ADD_CLOSED_SCHEMA, accountsAddHandler, accountsRemoveHandler } from "../../src/handlers/accounts-manage.ts"
 import { eventsHandler } from "../../src/handlers/events.ts"
 import { manifest } from "../../src/manifest.ts"
 import { identities } from "../../src/provider/identity.ts"
@@ -151,7 +150,8 @@ describe("beta.4 adoption", () => {
         removedEvents.push(output.alias)
       },
     })
-    expect(addHandler.input).toEqual(ACCOUNTS_ADD_SCHEMA)
+    expect(addHandler.input).toEqual(ACCOUNTS_ADD_CLOSED_SCHEMA)
+    expect(addHandler.input).toEqual(manifest.methods["accounts_add"]?.input)
     expect(removeHandler.input).toEqual(ACCOUNTS_REMOVE_SCHEMA)
     expect((addHandler.output as { additionalProperties?: boolean }).additionalProperties).toBe(false)
     expect((removeHandler.output as { additionalProperties?: boolean }).additionalProperties).toBe(false)

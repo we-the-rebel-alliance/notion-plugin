@@ -6,10 +6,9 @@
  * `clientId` out to use dynamic client registration. Client secrets (`clientSecret` / `client_secret`) are always
  * refused.
  *
- * For backwards compatibility with existing installs on ordinary OpenCode, legacy `callbackPort` (top-level or under
- * `accounts.<alias>.oauth`), loopback `http:` redirect URIs, and the `NOTION_OAUTH_REDIRECT_URI` /
- * `NOTION_OAUTH_CALLBACK_PORT` environment variables remain accepted for Notion's own MCP config mapping without
- * passing `callbackPort` to `plugin-contract`.
+ * For compatibility with existing installs on ordinary OpenCode, `callbackPort` (top-level `options.oauth`),
+ * loopback `http:` redirect URIs, and the `NOTION_OAUTH_REDIRECT_URI` / `NOTION_OAUTH_CALLBACK_PORT` environment
+ * variables remain accepted for Notion's own MCP config mapping without passing `callbackPort` to `plugin-contract`.
  */
 import { oauthClientOptions, openCodeOAuthConfig } from "@we-the-rebel-alliance/plugin-contract/accounts"
 
@@ -172,35 +171,24 @@ function parseEnv(env: Readonly<Record<string, string | undefined>>): ParsedOAut
   }
 }
 
-function profileOf(options: Readonly<Record<string, unknown>> | undefined, alias: string | undefined): Readonly<Record<string, unknown>> | undefined {
-  if (options === undefined || alias === undefined) return undefined
-  const accounts = options["accounts"]
-  if (!isRecord(accounts)) return undefined
-  const profile = accounts[alias]
-  return isRecord(profile) ? profile : undefined
-}
-
 /**
- * Resolve OpenCode's MCP `oauth` configuration for one alias (or top-level options).
+ * Resolve OpenCode's MCP `oauth` configuration from top-level plugin options and environment variables.
  *
- * Precedence per field: `accounts.<alias>.oauth` -> top-level `options.oauth` -> legacy env vars.
+ * Precedence per field: top-level `options.oauth` -> legacy env vars.
  * `clientId` is forwarded as `client_id` when configured; `clientSecret` / `client_secret` are always refused.
  * Legacy `callbackPort` is preserved locally without being passed to `plugin-contract`'s `oauthClientOptions` or
  * `openCodeOAuthConfig`.
  */
 export function oauthConfigFrom(
   options: Readonly<Record<string, unknown>> | undefined,
-  alias?: string,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): NotionOAuthConfig | undefined {
-  const profile = profileOf(options, alias)
-  const fromAlias = profile === undefined ? {} : parseBlock(profile["oauth"], `accounts.${alias}.oauth`)
   const fromTop = options === undefined ? {} : parseBlock(options["oauth"], "oauth")
   const fromEnv = parseEnv(env)
 
-  const clientId = fromAlias.clientId ?? fromTop.clientId
-  const redirectUri = fromAlias.redirectUri ?? fromTop.redirectUri ?? fromEnv.redirectUri
-  const callbackPort = fromAlias.callbackPort ?? fromTop.callbackPort ?? fromEnv.callbackPort
+  const clientId = fromTop.clientId
+  const redirectUri = fromTop.redirectUri ?? fromEnv.redirectUri
+  const callbackPort = fromTop.callbackPort ?? fromEnv.callbackPort
   if (clientId === undefined && redirectUri === undefined && callbackPort === undefined) return undefined
 
   return {

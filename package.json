@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/notion-plugin",
-  "version": "0.0.0-beta.8",
+  "version": "0.0.13",
   "private": true,
   "description": "Notion's pages, databases, comments, files and calendar for an OpenCode agent, one MCP account per alias",
   "keywords": [
@@ -85,37 +85,11 @@
         },
         "accounts": {
           "type": "object",
-          "description": "One profile per account alias; the vendor's MCP server holds each alias's sign-in. An alias may set oauth for backwards-compatible redirect settings.",
+          "description": "One profile per account alias; the vendor's MCP server holds each alias's sign-in.",
           "additionalProperties": {
             "type": "object",
-            "description": "One alias. Its only optional field is oauth; the sign-in chooses the workspace.",
-            "properties": {
-              "oauth": {
-                "type": "object",
-                "description": "Optional OAuth client settings for this alias. redirectUri and optional clientId are forwarded to OpenCode; client_secret is refused.",
-                "additionalProperties": false,
-                "properties": {
-                  "clientId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "format": "uri",
-                    "description": "HTTPS Client ID Metadata Document URL (<app>/oauth/client.json), forwarded as client_id when set. Leave it out for dynamic client registration."
-                  },
-                  "redirectUri": {
-                    "type": "string",
-                    "minLength": 1,
-                    "format": "uri",
-                    "description": "The address the browser is redirected to: an https URL without an explicit port, or a legacy loopback http URL."
-                  },
-                  "callbackPort": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 65535,
-                    "description": "Optional local callback port (1 to 65535) preserved for existing OpenCode configurations."
-                  }
-                }
-              }
-            },
+            "description": "One alias. No profile fields are accepted; the sign-in chooses the workspace.",
+            "properties": {},
             "additionalProperties": false
           }
         },
@@ -178,8 +152,9 @@
             },
             "profile": {
               "type": "object",
-              "additionalProperties": true,
-              "description": "Optional account profile matching the manifest's profile schema."
+              "properties": {},
+              "additionalProperties": false,
+              "description": "Optional empty account profile; added accounts accept no profile fields."
             },
             "label": {
               "type": "string",
@@ -2174,7 +2149,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.7",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.1.1",

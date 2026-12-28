@@ -157,14 +157,9 @@ export async function registerNotionAccounts(
   const skipRoot = source?.type === "adopted" || source?.type === "conflict"
   const owns = (alias: string): boolean => !(isRootServer(accountName(rootServer, alias)) && source?.type === "conflict")
 
-  const oauthByAlias = new Map<string, ReturnType<typeof oauthConfigFrom>>()
-  let fallbackOauth: ReturnType<typeof oauthConfigFrom>
+  let oauth: ReturnType<typeof oauthConfigFrom>
   try {
-    fallbackOauth = oauthConfigFrom(options)
-    for (const alias of initialAliases) {
-      if (skipRoot && isRootServer(accountName(rootServer, alias))) continue
-      oauthByAlias.set(alias, oauthConfigFrom(options, alias))
-    }
+    oauth = oauthConfigFrom(options)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     return closedSetup(initialAliases, [message], source, owns, rootServer, message)
@@ -206,7 +201,7 @@ export async function registerNotionAccounts(
   const manager = createDynamicAccountsManager(guardedCtx, {
     manifest,
     options,
-    server: (account, _name) => serverConfig(oauthByAlias.get(account.alias) ?? fallbackOauth),
+    server: () => serverConfig(oauth),
   })
 
   const registration = await manager.sync()

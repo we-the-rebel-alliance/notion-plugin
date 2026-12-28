@@ -58,14 +58,68 @@ export interface AccountsRemoveDeps {
   onRemoved?: (output: DynamicAccountRemoveOutput) => Promise<void> | void
 }
 
+/** Closed `accounts_add` input schema: added accounts accept no profile fields. */
+export const ACCOUNTS_ADD_CLOSED_SCHEMA: JsonSchema = {
+  ...ACCOUNTS_ADD_SCHEMA,
+  properties: {
+    ...(ACCOUNTS_ADD_SCHEMA["properties"] as Record<string, JsonSchema>),
+    profile: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+      description: "Optional empty account profile; added accounts accept no profile fields.",
+    },
+  },
+}
+
+const SAFE_PROFILE_KEY = /^[A-Za-z0-9_.-]{1,64}$/u
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function firstProfileKey(profile: Readonly<Record<string, unknown>>): string {
+  const key = Object.getOwnPropertyNames(profile)[0]
+  if (key === undefined) return "profile"
+  const safeKey = SAFE_PROFILE_KEY.test(key) ? key : "unsupported"
+  const nested = profile[key]
+  if (isPlainObject(nested)) {
+    const subKey = Object.getOwnPropertyNames(nested)[0]
+    if (subKey !== undefined && SAFE_PROFILE_KEY.test(subKey)) return `${safeKey}.${subKey}`
+  }
+  return safeKey
+}
+
+/** Reject any non-empty or non-object `profile` passed to `accounts_add`. */
+function assertClosedProfile(input: unknown): void {
+  if (!isPlainObject(input) || !Object.hasOwn(input, "profile") || input["profile"] === undefined) return
+  const profile = input["profile"]
+  if (!isPlainObject(profile)) {
+    throw new RegisterError(refusal("INPUT_INVALID", "profile must be an empty object.", "Omit profile or pass an empty object {} to accounts_add."))
+  }
+  if (Object.getOwnPropertyNames(profile).length > 0) {
+    const field = firstProfileKey(profile)
+    throw new RegisterError(
+      refusal(
+        "INPUT_INVALID",
+        `profile field "${field}" is not accepted for added accounts.`,
+        "Omit profile or pass an empty object {}. Configure OAuth client options at the top-level oauth setting instead.",
+      ),
+    )
+  }
+}
+
 /** Add a dynamic Notion account alias at runtime without restarting the plugin. */
 export function accountsAddHandler(deps: AccountsAddDeps): MethodHandler {
   return {
     description:
-      "Add a dynamic Notion account alias at runtime without restarting the plugin. Inputs: optional alias, profile, label, ownerId. Persists to plugin storage, registers the alias's MCP server, and leaves existing accounts untouched.",
-    input: ACCOUNTS_ADD_SCHEMA,
+      "Add a dynamic Notion account alias at runtime without restarting the plugin. Inputs: optional alias, empty profile, label, ownerId. Persists to plugin storage, registers the alias's MCP server, and leaves existing accounts untouched.",
+    input: ACCOUNTS_ADD_CLOSED_SCHEMA,
     output: ACCOUNTS_ADD_OUTPUT_SCHEMA,
     async run(input) {
+      assertClosedProfile(input)
       const result = await deps.add((input ?? {}) as DynamicAccountAddInput)
       if (!result.ok) {
         throw new RegisterError(refusal(errorCodeFor(result.code), result.what, result.next))
