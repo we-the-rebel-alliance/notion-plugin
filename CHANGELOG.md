@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.8 (2026-12-28)
+
+- Updates `@we-the-rebel-alliance/plugin-contract` to `v0.0.0-beta.7` (commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444`) and rebuilds `dist/index.js`; keeps eager setup so the pinned `default` OAuth scope, per-alias OAuth options, loopback redirects, and existing adopted `notion` server entries are preserved.
+- Binds `notion.pages` cursors to the plugin, source, alias and verified identity instance without an in-memory revision counter so cursors continue to resume across restarts and reconnects, whilst still reading prior cursors that carried a revision counter.
+- Persists cached alias owner and workspace identifiers and labels locally (mode `0600` in a `0700` directory under `$XDG_STATE_HOME/notion/owners` or `~/.local/state/notion/owners`) so `status` shows known owner information before a live read.
+
 ## 0.0.0-beta.7
 
 - Updates `@we-the-rebel-alliance/plugin-contract` to `v0.0.0-beta.5` (runtime account guard and tool prompting updates) and rebuilds the bundle.

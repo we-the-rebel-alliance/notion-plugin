@@ -40,28 +40,32 @@ interface StatusDeps {
 
 const currentAliasesOf = (aliases: StatusDeps["aliases"]): readonly string[] => (typeof aliases === "function" ? aliases() : aliases)
 
-/** One alias's signal from its MCP server's state, with the owner from the identity cache when a probe answered. */
+/** One alias's signal from its MCP server's state, attaching the persisted owner only when the account is ready. */
 async function signalsOf(deps: StatusDeps, aliases: readonly string[]): Promise<Readonly<Record<string, AccountSignal | undefined>>> {
   const servers = (await deps.mcp.list()).data
   const signals: Record<string, AccountSignal | undefined> = {}
   for (const alias of aliases) {
     const name = accountName("notion", alias)
     const server = servers.find((candidate) => candidate.name === name)
-    const identity = deps.identities.get(alias)
-    const owner = identity === undefined ? undefined : ownerOf(identity)
+    const verified = deps.identities.get(alias)
     if (server === undefined) {
-      signals[alias] = { state: "needs_sign_in", server: name, ...(owner === undefined ? {} : { owner }) }
+      signals[alias] = { state: "needs_sign_in", server: name }
       continue
     }
     const rawStatus = typeof server.status === "object" && server.status !== null ? (server.status as { status?: unknown }).status : undefined
     const status = typeof rawStatus === "string" ? rawStatus : "connected"
     if (status === "connected") {
+      const identity = verified ?? deps.identities.known(alias)
+      const owner = identity === undefined ? undefined : ownerOf(identity)
       signals[alias] = { state: "ready", server: name, ...(owner === undefined ? {} : { owner }) }
     } else if (status === "needs_auth") {
-      signals[alias] = { state: "needs_sign_in", server: name, ...(owner === undefined ? {} : { owner }) }
+      deps.identities.forget(alias)
+      signals[alias] = { state: "needs_sign_in", server: name }
     } else if (status === "pending") {
+      const owner = verified === undefined ? undefined : ownerOf(verified)
       signals[alias] = { state: "error", reason: "the server is still connecting", server: name, ...(owner === undefined ? {} : { owner }) }
     } else {
+      const owner = verified === undefined ? undefined : ownerOf(verified)
       const detail = typeof server.status === "object" && server.status !== null && "error" in server.status && typeof (server.status as { error?: unknown }).error === "string" ? (server.status as { error: string }).error : undefined
       const reason = detail === undefined ? `${name} is ${status}` : `${name}: ${detail}`
       signals[alias] = { state: "error", reason, server: name, ...(owner === undefined ? {} : { owner }) }

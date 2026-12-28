@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, test } from "vitest"
@@ -223,5 +223,90 @@ describe("status", () => {
       })
     const offenders = walk(srcRoot).filter((file) => readFileSync(file, "utf8").includes("/connect"))
     expect(offenders).toEqual([])
+  })
+
+  test("persists owner metadata per alias with mode 0600, reports it only when ready after restart, and clears it on sign-out or removal", async () => {
+    const ownersDir = mkdtempSync(join(tmpdir(), "notion-owners-"))
+    try {
+      const cacheA = identities({ ownersDir })
+      await cacheA.resolve("work", async () => ({
+        owner: { id: "notion:u-ana", label: "Ana Silva" },
+        workspace: { id: "ws-work", label: "Northwind Studio" },
+      }))
+      cacheA.set("personal", {
+        owner: { id: "notion:u-bob", label: "Bob Lee" },
+        workspace: { id: "ws-personal", label: "Personal Notes" },
+      })
+
+      // Rejects traversal aliases cleanly without writing outside ownersDir.
+      cacheA.set("../escape", { owner: { id: "notion:u-bad", label: "Bad" } })
+      cacheA.set("a/b", { owner: { id: "notion:u-bad", label: "Bad" } })
+      expect(readdirSync(ownersDir).sort()).toEqual(["personal.json", "work.json"])
+
+      const workFile = join(ownersDir, "work.json")
+      expect(statSync(workFile).mode & 0o777).toBe(0o600)
+      expect(statSync(ownersDir).mode & 0o777).toBe(0o700)
+      const stored = JSON.parse(readFileSync(workFile, "utf8")) as Record<string, unknown>
+      expect(stored).toEqual({
+        owner: { id: "notion:u-ana", label: "Ana Silva" },
+        workspace: { id: "ws-work", label: "Northwind Studio" },
+      })
+
+      // Transient clear leaves persisted owner intact for status after reconnect or restart.
+      cacheA.clear("work")
+      expect(existsSync(workFile)).toBe(true)
+
+      // Fresh Identities instance after restart: verified cache stays empty, status still reports persisted owners when ready.
+      const cacheB = identities({ ownersDir })
+      expect(cacheB.get("work")).toBeUndefined()
+      const servers: { name: string; status: { status: string } }[] = [
+        { name: "notion-work", status: { status: "connected" } },
+        { name: "notion-personal", status: { status: "pending" } },
+      ]
+      const status = createStatus({
+        manifest,
+        version: "0.0.0-beta.8",
+        hostVersion: HOST_VERSION,
+        aliases: ["work", "personal"],
+        problems: [],
+        mcp: { list: async () => ({ data: servers }) } as never,
+        identities: cacheB,
+      })
+      const readyAnswer = await status.read({ ok: true, agents: [] })
+      expect(readyAnswer.accounts.find((account) => account.alias === "work")?.owner).toEqual({
+        id: "notion:u-ana",
+        label: "Ana Silva",
+        orgs: [{ id: "notion-workspace:ws-work", label: "Northwind Studio" }],
+      })
+      expect(cacheB.get("work")).toBeUndefined()
+      // Transient pending state omits persisted owner and keeps the file on disk.
+      expect(readyAnswer.accounts.find((account) => account.alias === "personal")?.owner).toBeUndefined()
+      expect(existsSync(join(ownersDir, "personal.json"))).toBe(true)
+
+      // Once a real read sees a new owner, the persisted file is overwritten.
+      await cacheB.resolve("work", async () => ({
+        owner: { id: "notion:u-new", label: "New User" },
+        workspace: { id: "ws-new", label: "New Studio" },
+      }))
+      const updated = await status.read({ ok: true, agents: [] })
+      expect(updated.accounts.find((account) => account.alias === "work")?.owner).toEqual({
+        id: "notion:u-new",
+        label: "New User",
+        orgs: [{ id: "notion-workspace:ws-new", label: "New Studio" }],
+      })
+
+      // Real needs_auth omits owner and deletes only that alias's persisted file.
+      servers[0] = { name: "notion-work", status: { status: "needs_auth" } }
+      const signedOut = await status.read({ ok: true, agents: [] })
+      expect(signedOut.accounts.find((account) => account.alias === "work")?.owner).toBeUndefined()
+      expect(existsSync(workFile)).toBe(false)
+      expect(existsSync(join(ownersDir, "personal.json"))).toBe(true)
+
+      // Explicit forget (revoke / accounts_remove) removes the remaining alias file.
+      cacheB.forget("personal")
+      expect(existsSync(join(ownersDir, "personal.json"))).toBe(false)
+    } finally {
+      rmSync(ownersDir, { recursive: true, force: true })
+    }
   })
 })

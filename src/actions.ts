@@ -2214,7 +2214,7 @@ function commitHandler(provider: NotionProvider, action: ActionSpec, identities:
         checkRevision()
         const current = identityInstance(currentIdentity)
         if (current.issuer !== stored.identity.issuer || current.subject !== stored.identity.subject) {
-          identities.clear(call.account)
+          identities.forget(call.account)
           throw planIdentityChanged()
         }
       }

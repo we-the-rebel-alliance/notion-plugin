@@ -29,7 +29,7 @@ export function watchAccountStatus(
   ctx: WatchContext,
   aliases: readonly string[] | (() => readonly string[]),
   emit: EmitAccount,
-  forget: (alias: string) => void = () => {},
+  forget: (alias: string, state: AccountData["state"]) => void = () => {},
   onStatusChange: () => Promise<void> | void = () => {},
 ): () => Promise<void> {
   const stopped = new AbortController()
@@ -44,8 +44,9 @@ export function watchAccountStatus(
     const statusText = typeof rawStatus === "string" ? rawStatus : undefined
     const state = stateOf(statusText)
     // An alias that needs a sign-in again, or whose server failed or reconnects, may come back as another person or
-    // workspace.
-    if (state !== "ready") forget(alias)
+    // workspace. Callers clear only in-memory state for transient errors and remove persisted owner metadata on
+    // `needs_sign_in`.
+    if (state !== "ready") forget(alias, state)
     await onStatusChange()
     if (statusText === "pending") return
     await emit("account", { account: alias, state })

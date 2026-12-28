@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, describe, expect, test } from "vitest"
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "vitest"
 import { createHost } from "@we-the-rebel-alliance/plugin-contract/kit"
 import { HOST_VERSION } from "../support/host-version.ts"
 
@@ -10,6 +10,23 @@ const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as
 const dataHome = mkdtempSync(join(tmpdir(), "notion-host-"))
 const previousDataHome = process.env["XDG_DATA_HOME"]
 process.env["XDG_DATA_HOME"] = dataHome
+
+let stateHome: string | undefined
+let previousStateHome: string | undefined
+
+beforeEach(() => {
+  previousStateHome = process.env["XDG_STATE_HOME"]
+  stateHome = mkdtempSync(join(tmpdir(), "notion-host-state-"))
+  process.env["XDG_STATE_HOME"] = stateHome
+})
+
+afterEach(() => {
+  if (previousStateHome === undefined) delete process.env["XDG_STATE_HOME"]
+  else process.env["XDG_STATE_HOME"] = previousStateHome
+  if (stateHome !== undefined) rmSync(stateHome, { recursive: true, force: true })
+  stateHome = undefined
+  previousStateHome = undefined
+})
 
 afterAll(() => {
   if (previousDataHome === undefined) delete process.env["XDG_DATA_HOME"]
