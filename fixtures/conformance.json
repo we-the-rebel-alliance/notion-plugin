@@ -441,7 +441,7 @@
     ],
     "status": {
       "name": "notion",
-      "version": "0.0.0-beta.8",
+      "version": "0.0.13",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",

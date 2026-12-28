@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.13 (2026-12-28)
+
+- Updates `@we-the-rebel-alliance/plugin-contract` to `v0.8.1` (`ac7885054679c116c4df5633dfd6a258063fd324`) and rebuilds the bundle.
+- Limits what an added account may set; OAuth settings stay in top-level `options.oauth`.
+
 ## 0.0.0-beta.8 (2026-12-28)
 
 - Updates `@we-the-rebel-alliance/plugin-contract` to `v0.0.0-beta.7` (commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444`) and rebuilds `dist/index.js`; keeps eager setup so the pinned `default` OAuth scope, per-alias OAuth options, loopback redirects, and existing adopted `notion` server entries are preserved.

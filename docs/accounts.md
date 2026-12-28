@@ -7,9 +7,7 @@ provider copy and artwork through `presentation.v1.json` and never runs a second
 <!-- generated:accounts -->
 Accounts are held by the **mcp** mechanism: the vendor's MCP server holds them.
 
-| Field | Type | Required |
-|---|---|---|
-| `oauth` | object | no |
+The profile has no fields.
 <!-- /generated:accounts -->
 
 ## One server per alias
@@ -45,16 +43,18 @@ must sign in again once when `clientId` is set.
 }
 ```
 
-For existing OpenCode configurations, legacy `callbackPort` (top-level or under `accounts.<alias>.oauth`), loopback
-`http:` redirect URIs, and the `NOTION_OAUTH_REDIRECT_URI` / `NOTION_OAUTH_CALLBACK_PORT` environment variables remain
-supported without forwarding `callbackPort` to `openCodeOAuthConfig`. When no redirect is configured, OpenCode uses its
-own loopback callback and Notion's discovery metadata.
+For existing OpenCode configurations, `callbackPort` under top-level `options.oauth`, loopback `http:` redirect URIs,
+and the `NOTION_OAUTH_REDIRECT_URI` / `NOTION_OAUTH_CALLBACK_PORT` environment variables remain supported without
+forwarding `callbackPort` to `openCodeOAuthConfig`. When no redirect is configured, OpenCode uses its own loopback
+callback and Notion's discovery metadata.
 
 ## Runtime accounts
 
 In addition to static aliases declared in `options.accounts`, runtime accounts can be added and removed without
 restarting the plugin through the `accounts_add` and `accounts_remove` admin methods on the primary `notion` RPC
 registration (`accounts: "none"`, `class: "admin"`).
+Added accounts accept no profile fields: omit `profile` or pass `{}`. Stored dynamic accounts that contain profile
+fields are not deleted; they are skipped and reported in `status` problems until repaired.
 Dynamic records are stored under `accounts.dynamic.v1` in plugin storage, merged after static aliases, and reloaded
 through the host MCP registry. Removing one dynamic account leaves sibling accounts active; static aliases are refused
 with `ACCOUNT_STATIC`. Skills remain unregistered while no owned account is connected and are disposed if all accounts

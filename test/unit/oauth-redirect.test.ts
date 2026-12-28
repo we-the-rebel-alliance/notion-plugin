@@ -72,7 +72,7 @@ function fakeContext() {
 
 describe("options.oauth validation (clientId + redirectUri forwarding + legacy compatibility)", () => {
   test("absent oauth and empty env keep scope alone", async () => {
-    expect(oauthConfigFrom({}, undefined, {})).toBeUndefined()
+    expect(oauthConfigFrom({}, {})).toBeUndefined()
     expect(serverConfig()).toEqual({ type: "remote", url: MCP_URL, oauth: { scope: "default" } })
     const fake = fakeContext()
     const result = await registerNotionAccounts(fake.ctx, manifest, {})
@@ -82,7 +82,7 @@ describe("options.oauth validation (clientId + redirectUri forwarding + legacy c
 
   test("forwards both client_id and redirect_uri when options.oauth sets clientId and redirectUri", async () => {
     const options = { oauth: { redirectUri: REDIRECT, clientId: CLIENT_ID } }
-    const resolved = oauthConfigFrom(options, undefined, {})
+    const resolved = oauthConfigFrom(options, {})
     expect(resolved).toEqual({ client_id: CLIENT_ID, redirect_uri: REDIRECT })
     expect("client_secret" in (resolved ?? {})).toBe(false)
     expect("callback_port" in (resolved ?? {})).toBe(false)
@@ -107,7 +107,7 @@ describe("options.oauth validation (clientId + redirectUri forwarding + legacy c
 
   test("forwards only redirect_uri when options.oauth omits clientId", async () => {
     const options = { oauth: { redirectUri: REDIRECT } }
-    const resolved = oauthConfigFrom(options, undefined, {})
+    const resolved = oauthConfigFrom(options, {})
     expect(resolved).toEqual({ redirect_uri: REDIRECT })
     expect("client_id" in (resolved ?? {})).toBe(false)
     expect("client_secret" in (resolved ?? {})).toBe(false)
@@ -144,7 +144,7 @@ describe("options.oauth validation (clientId + redirectUri forwarding + legacy c
     expect("client_secret" in oauth).toBe(false)
   })
 
-  test("preserves legacy redirectUri + callbackPort and legacy env vars with alias > top-level > env precedence", async () => {
+  test("preserves top-level redirectUri + callbackPort and legacy env vars with top-level > env precedence", async () => {
     process.env[OAUTH_REDIRECT_ENV] = "https://env.example/connected"
     process.env[OAUTH_PORT_ENV] = "1455"
 
@@ -159,13 +159,13 @@ describe("options.oauth validation (clientId + redirectUri forwarding + legacy c
     const result = await registerNotionAccounts(fake.ctx, manifest, {
       oauth: { redirectUri: REDIRECT, callbackPort: 8765 },
       accounts: {
-        org: { oauth: { redirectUri: "http://127.0.0.1:9001/callback", callbackPort: 9001 } },
+        org: {},
         plain: {},
       },
     })
     expect(result.problems).toEqual([])
     expect(fake.sets).toEqual([
-      ["notion-org", { type: "remote", url: MCP_URL, oauth: { scope: "default", redirect_uri: "http://127.0.0.1:9001/callback", callback_port: 9001 } }],
+      ["notion-org", { type: "remote", url: MCP_URL, oauth: { scope: "default", redirect_uri: REDIRECT, callback_port: 8765 } }],
       ["notion-plain", { type: "remote", url: MCP_URL, oauth: { scope: "default", redirect_uri: REDIRECT, callback_port: 8765 } }],
     ])
   })
@@ -188,7 +188,7 @@ describe("options.oauth validation (clientId + redirectUri forwarding + legacy c
       [{ oauth: { redirectUri: REDIRECT, extra: true } }, /extra/],
     ]
     for (const [options, expected] of cases) {
-      expect(() => oauthConfigFrom(options, undefined, {})).toThrow(expected)
+      expect(() => oauthConfigFrom(options, {})).toThrow(expected)
     }
   })
 

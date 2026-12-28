@@ -6,8 +6,8 @@ five lines.
 - **For:** people and teams who work in Notion from an OpenCode agent.
 - **Not for:** a shared memory across sessions and services; a separate shared recall service owns that.
 - **Publishes:** GitHub releases tagged `v<version>` with the packed tarball, its conformance report and `SHA256SUMS`.
-  `v0.0.0-beta.8` is a beta release for OpenCode 2.6.7.
-- **Consumes:** `plugin-contract` `v0.0.0-beta.7`, OpenCode's plugin API `2.6.7` and Notion's MCP server.
+  `v0.0.13` targets OpenCode 2.6.7.
+- **Consumes:** `plugin-contract` `v0.8.1`, OpenCode's plugin API `2.6.7` and Notion's MCP server.
 - **Run by:** the OpenCode hosts that install it, our own host and a person's OpenCode; `deploy` does not run it.
 
 ## For
@@ -55,16 +55,16 @@ npm; a consumer pins the tag.
 | Artefact | What it holds | Schema or API version |
 |---|---|---|
 | `we-the-rebel-alliance-notion-plugin-<version>.tgz` | The packed repository: the committed `dist/index.js` server entry, `skills/`, `assets/`, `presentation.v1.json`, `README.md`, `LICENSE` and `NOTICE`. | Capability manifest wire version 2; exact supported OpenCode `2.6.7` with `tested` empty; presentation v1 |
-| `conformance.json` | The `plugin-kit check --json` report: `ok` and every finding from the conformance kit and the repository checks. | The `plugin-kit` report from `plugin-contract` `v0.0.0-beta.7` |
+| `conformance.json` | The `plugin-kit check --json` report: `ok` and every finding from the conformance kit and the repository checks. | The `plugin-kit` report from `plugin-contract` `v0.8.1` |
 | `SHA256SUMS` | The SHA-256 digest of the tarball and `conformance.json`. | SHA-256 |
 
-The `0.0.0-beta.8` release installs from the `v0.0.0-beta.8` tag.
+The `0.0.13` release installs from the `v0.0.13` tag.
 
 ## Consumes
 
 | Source | What it takes | Pin |
 |---|---|---|
-| `@we-the-rebel-alliance/plugin-contract` | The manifest schema, accounts and registration, access rules, events and cursor model, read/act, bus, outputs and errors, and the `plugin-kit` conformance and release checks. The runtime modules are bundled into `dist/index.js`; the kit stays a development dependency. | `#v0.0.0-beta.7` in `package.json`; commit `3a916c63e9f3696ad9be5793f2ce54d6eda71444` in `package-lock.json` |
+| `@we-the-rebel-alliance/plugin-contract` | The manifest schema, accounts and registration, access rules, events and cursor model, read/act, bus, outputs and errors, and the `plugin-kit` conformance and release checks. The runtime modules are bundled into `dist/index.js`; the kit stays a development dependency. | `#v0.8.1` in `package.json`; commit `ac7885054679c116c4df5633dfd6a258063fd324` in `package-lock.json` |
 | OpenCode | The public plugin API `@opencode/plugin`, `@opencode/client` and `@opencode/sdk`. The host supplies `@opencode/plugin` at run time, so it is not bundled. | `2.6.7` in `devDependencies`; exact supported host `2.6.7`, `tested` empty pending stock binary qualification |
 | Notion's MCP server | `notion-get-self` and `notion-search` reads, and every pass-through Notion tool, through OpenCode's executor. | `https://mcp.notion.com/mcp`, OAuth scope `default` described in `presentation.v1.json`; the vendor serves it, so no version is pinned |
 
