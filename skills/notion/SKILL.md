@@ -21,28 +21,29 @@ for `work`, or `tools["notion"]["notion-search"]` for `default`; a pass-through 
 
 ## Reading
 
-- `tools.notion.events_list` lists the pages and databases the account created or edited, oldest first, one event per
-  page at its last edit. It carries a title, time and link, and no page content. Pass the previous result's `cursor` to
-  list what came after; without one it starts at `since`, or 24 hours ago, and `limit` caps the page at 1 to 500 events.
+- `tools.notion.events_list` reads the `notion.pages` events source: the pages and databases the account created or
+  edited, oldest first, one event per page at its last edit. It carries a title, time and link, and no page content.
+  Pass the previous result's `cursor` to list what came after; without one it starts at `since`, or 24 hours ago, and
+  `limit` caps the page at 1 to 500 events.
   Never carry a cursor to another account or alias identity: it is bound to the exact workspace/user instance and
   refused with `CURSOR_INVALID` after an identity change or alias replacement.
-- `tools.notion.calendar_agenda` answers one window of the person's Notion calendars as an agenda: each event's id,
-  title, start, end, place, calendar and link, oldest first. Its `from` and `to` inputs are bounded ISO date-times with
+- `tools.notion.calendar_agenda` reads the `notion.calendar` snapshot: one window of the person's Notion calendars as
+  an agenda, with each event's id, title, start, end, place, calendar and link, oldest first. Its `from` and `to` inputs are bounded ISO date-times with
   an offset (relative values are resolved by a host read policy), and `time_zone` is an IANA name defaulting to UTC. It
   reads Notion Calendar, not another calendar product, so a question about the person's own calendar in another app
   belongs to that app's connector; say so rather than reading a page about a meeting and calling it the calendar.
-- `tools.notion.databases_read` answers a `table`: without `database`, the databases the person can see; with a data
-  source URL or id, that database's rows, one column per property. It reads no page body. A `databases` scope is a
+- `tools.notion.databases_read` reads the `notion.databases` snapshot as a `table`: without `database`, the databases
+  the person can see; with a data source URL or id, that database's rows, one column per property. It reads no page body. A `databases` scope is a
   non-empty array of exact data source ids or URLs (long URLs included); it limits a listing to matching ids or URLs
   and refuses an out-of-scope database before any provider call. A host-authorised calendar read needs the host's
   capability "notion.calendar.time_zone"; a host-authorised databases read needs "notion.databases.database" for a
   supplied `database` and "notion.databases.limit" for the resolved `limit`. The plugin does not verify a host read
   grant itself.
-- `tools.notion.comments_read` answers one page's comments as a `table` after `page_id` (id or URL); resolved threads
-  appear only with `include_resolved: true`. A host-authorised read needs "notion.comments.page_id" and
+- `tools.notion.comments_read` reads the `notion.comments` snapshot: one page's comments as a `table` after `page_id`
+  (id or URL); resolved threads appear only with `include_resolved: true`. A host-authorised read needs "notion.comments.page_id" and
   "notion.comments.include_resolved".
-- `tools.notion.users_read` answers the workspace's members and bots as a `table`, with optional `query` and `limit`
-  (1 to 100, default 50). A host-authorised read needs "notion.users.query" and "notion.users.limit".
+- `tools.notion.users_read` reads the `notion.users` snapshot: the workspace's members and bots as a `table`, with
+  optional `query` and `limit` (1 to 100, default 50). A host-authorised read needs "notion.users.query" and "notion.users.limit".
 - `tools["notion-work"]["notion-search"]` searches Notion pages and databases; `tools["notion-work"]["notion-fetch"]`
   reads the page you will quote or change. A search hit is a title and a highlight, not the page.
 - `tools["notion-work"]["notion-get-comments"]` reads a page's threads and suggestions;

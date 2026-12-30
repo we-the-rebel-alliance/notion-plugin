@@ -1,16 +1,16 @@
 # CI
 
 Every check runs on the organisation's `boxd-public` runner, because the repository is public.
-`.github/workflows/ci.yml` calls the organisation's reusable workflows at `master`, so a standards fix inherits, and adds
-the jobs the reusable does not run. The `ci` job is the one required check on `master`, and it fails closed.
+`.github/workflows/ci.yml` pins the reusable plugin CI to `b05dc2ef3d171ecce412b4bae157f82f879744ac` and
+calls the repository check at `master`, so a standards fix inherits, and adds the jobs the reusable does not run. The `ci` job is the one required check on `master`, and it fails closed.
 
-The beta release targets exact OpenCode `2.6.7`; the plugin caller passes `opencode-version: "2.6.7"`.
+The release targets exact OpenCode `2.6.7`; the plugin caller passes `opencode-version: "2.6.7"`.
 
 ## The jobs
 
 | Job | What it does |
 |---|---|
-| `plugin` | Calls the reusable plugin CI at `master`, on `opencode-version: "2.6.7"`: lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the docs drift check, the docs build, actionlint and the OpenCode install. |
+| `plugin` | Calls the reusable plugin CI pinned to `b05dc2ef3d171ecce412b4bae157f82f879744ac`, on `opencode-version: "2.6.7"`: lint, typecheck, the committed bundle, the tests, `plugin-kit check`, the docs drift check, the docs build, actionlint and the OpenCode install. |
 | `docs` | Installs the pinned docs tools and runs `mkdocs build --strict`, so the site is built by the caller too. |
 | `brand` | Runs `scripts/check-brand.sh`, which runs `plugin-kit forbidden`, the contract's list of product names a plugin may not carry. |
 | `pack` | Runs `npm run test:pack`, the pack suite the reusable does not run. |

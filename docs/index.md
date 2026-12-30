@@ -11,7 +11,7 @@ and for teams whose agents read and change their workspace.
 On top of Notion's own 79 tools the plugin adds the five sources, `probe`, `accounts_list`, `plan_revoke` and
 `revoke`, fourteen typed actions, `status`, the `/notion` status command and two skills. It holds no credential and makes
 no HTTP request of its own: every read and commit goes through OpenCode's executor for the alias's MCP server. The
-manifest is contract wire version 2 and supports exact OpenCode `2.6.7` with `tested` empty pending qualification.
+manifest is contract wire version 2 and supports exact OpenCode `2.6.7` with `tested` empty.
 
 ## How it fits together
 

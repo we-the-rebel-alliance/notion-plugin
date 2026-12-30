@@ -122,6 +122,9 @@ function job(workflow: Workflow, name: string): Job {
   return found
 }
 
+/** The reviewed commit of the organisation's reusable plugin CI, which is pinned by full SHA. */
+const PLUGIN_CI = "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@b05dc2ef3d171ecce412b4bae157f82f879744ac"
+
 /** A CI-class reusable workflow, called at `master` so a standards fix inherits (decision 0058). */
 const REUSABLE = (file: string) => `we-the-rebel-alliance/.github/.github/workflows/${file}@master`
 
@@ -265,7 +268,7 @@ describe("repository style", () => {
   test("ci calls the reusable plugin CI and keeps the required ci check", () => {
     const workflow = parseYaml(read(".github/workflows/ci.yml")) as Workflow
     const plugin = job(workflow, "plugin")
-    expect(plugin.uses).toBe(REUSABLE("reusable-plugin-ci.yml"))
+    expect(plugin.uses).toBe(PLUGIN_CI)
     expect(plugin.with?.runner).toBe("boxd-public")
     expect(plugin.with?.install).toBe(true)
     expect(plugin.with?.["opencode-version"]).toBe("2.6.7") // workflow is not edited in this bump
@@ -366,7 +369,7 @@ describe("repository style", () => {
       devDependencies?: Record<string, string>
       capabilities: { plugin: { host: { opencode: string; tested: string[] } } }
     }
-    expect(pkg.version).toBe("0.0.14")
+    expect(pkg.version).toBe("0.0.15")
     expect(pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"]).toBe(
       "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.3",
     )
