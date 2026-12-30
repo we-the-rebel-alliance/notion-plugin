@@ -14,9 +14,11 @@ import { accountsAddHandler, accountsRemoveHandler } from "./handlers/accounts-m
 import { actionHandlers } from "./actions.ts"
 import { accountsListHandler } from "./handlers/accounts-list.ts"
 import { calendarAgendaHandler } from "./handlers/calendar.ts"
+import { commentsReadHandler } from "./handlers/comments.ts"
 import { databasesReadHandler } from "./handlers/databases.ts"
 import { eventsHandler } from "./handlers/events.ts"
 import { probeHandler } from "./handlers/probe.ts"
+import { usersReadHandler } from "./handlers/users.ts"
 import { planRevokeHandler, revokeHandler } from "./handlers/revoke.ts"
 import { createStatus } from "./handlers/status.ts"
 import { manifest, version } from "./manifest.ts"
@@ -141,6 +143,8 @@ export default Plugin.define({
       events_list: eventsHandler(provider, cache),
       calendar_agenda: calendarAgendaHandler(provider),
       databases_read: databasesReadHandler(provider),
+      comments_read: commentsReadHandler(provider),
+      users_read: usersReadHandler(provider),
       plan_revoke: planRevokeHandler(),
       revoke: revokeHandler({
         clearIdentity: (alias) => cache.forget(alias),

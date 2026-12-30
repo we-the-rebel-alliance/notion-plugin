@@ -92,6 +92,31 @@ export const WORKSPACES: Readonly<Record<"work" | "personal", FakeWorkspace>> = 
         start: "not-a-time",
       },
     ],
+    comments: {
+      "p-work-1": [
+        {
+          id: "comment-1",
+          discussionId: "discussion-1",
+          author: "Ana Silva",
+          text: "The migration notes read well.",
+          created: "2026-11-18T10:30:00.000Z",
+          resolved: false,
+          url: "https://app.notion.com/p/p-work-1#comment-1",
+        },
+        {
+          id: "comment-2",
+          discussionId: "discussion-1",
+          author: "Ben Okafor",
+          text: "Resolved note.",
+          created: "2026-11-18T11:00:00.000Z",
+          resolved: true,
+        },
+      ],
+    },
+    users: [
+      { id: "u-ana", name: "Ana Silva", email: "ana@example.com", type: "person" },
+      { id: "u-ben", name: "Ben Okafor", email: "ben@example.com", type: "person" },
+    ],
     rows: {
       "collection://tracker": [
         {
@@ -126,6 +151,8 @@ export const WORKSPACES: Readonly<Record<"work" | "personal", FakeWorkspace>> = 
     user: { id: "u-ana-home", name: "Ana Silva", type: "person" },
     plan: "business",
     calendars: [{ accountId: "cal-ana-home", calendarId: "cal-home", summary: "Home calendar", primary: true }],
+    comments: {},
+    users: [{ id: "u-ana-home", name: "Ana Silva", email: "ana@example.com", type: "person" }],
     pages: [
       {
         id: "p-personal-1",

@@ -9,14 +9,14 @@ person asked for it.
 
 ## Confirm what it changes
 
-For the eight typed change actions this plugin owns, plan first: call `plan_<name>`, show its `changes`, `reaches` and
-the reviewed `output` summary and input, and commit its `planId` only once the person agrees. The plan is read-only: it resolves an
+For the fourteen typed change actions this plugin owns, plan first: call `plan_<name>`, show its `changes`, `reaches`
+and the reviewed `output` summary and input, and commit its `planId` only once the person agrees. The plan is read-only: it resolves an
 omitted default calendar and existing calendar event attendees with read-only calls, binds the verified alias
 identity/workspace/user, and writes nothing. For any other write, write one sentence in your reply naming the page,
-database or event, what the call changes, and whom it reaches; the call follows in the same turn. For an action-backed
-vendor tool, the vendor's own tool asks every time; the action shows more before you decide. `read-only` still refuses
-mutating tools, and `ask-changes` asks first. `notion-update-data-source` with `in_trash: true`, `DROP COLUMN`,
-`ALTER COLUMN` or a `null` property, and `notion-update-folder` with `command: "remove_files"`, ask every time.
+database or event, what the call changes, and whom it reaches; the call follows in the same turn. `access: "all"`
+allows the call by default; `ask-changes` asks first and `read-only` refuses mutating tools, and a user rule or
+`effect: "deny"` always applies. `notion-update-data-source` with `in_trash: true`, `DROP COLUMN`, `ALTER COLUMN` or a
+`null` property, and `notion-update-folder` with `command: "remove_files"`, are classified as delete.
 
 - A content, property or view change reaches everyone who can see the page or database.
 - `tools["notion-work"]["notion-move-pages"]` changes who inherits access: people can gain or lose it.
@@ -30,8 +30,8 @@ mutating tools, and `ask-changes` asks first. `notion-update-data-source` with `
 - A delete is Trash, not an erasure, and it removes the item for everyone who could see it.
 
 `access: "all"` allows the call; `ask-changes` prompts the person first; `read-only` refuses it. Confirmation comes from
-the OpenCode permission ask in the session; this plugin does not wire a host action-grant verifier. A declined call
-changes nothing: say so and offer a draft or a retry, never a workaround.
+the OpenCode permission ask in the session when the level or a user rule asks; this plugin does not wire a host
+action-grant verifier. A declined call changes nothing: say so and offer a draft or a retry, never a workaround.
 
 ## Planned actions
 
@@ -41,7 +41,13 @@ changes nothing: say so and offer a draft or a retry, never a workaround.
 | `notion.page-create` | `plan_page_create`, `commit_page_create` | notify |
 | `notion.page-update` | `plan_page_update`, `commit_page_update` | local |
 | `notion.page-delete` | `plan_page_delete`, `commit_page_delete` | irreversible |
+| `notion.page-move` | `plan_page_move`, `commit_page_move` | local |
+| `notion.page-duplicate` | `plan_page_duplicate`, `commit_page_duplicate` | notify |
+| `notion.page-restore` | `plan_page_restore`, `commit_page_restore` | local |
 | `notion.meeting-note-create` | `plan_meeting_note_create`, `commit_meeting_note_create` | local |
+| `notion.database-create` | `plan_database_create`, `commit_database_create` | local |
+| `notion.database-update` | `plan_database_update`, `commit_database_update` | local |
+| `notion.view-create` | `plan_view_create`, `commit_view_create` | local |
 | `notion.calendar-create` | `plan_calendar_create`, `commit_calendar_create` | notify |
 | `notion.calendar-update` | `plan_calendar_update`, `commit_calendar_update` | notify |
 | `notion.calendar-cancel` | `plan_calendar_cancel`, `commit_calendar_cancel` | irreversible |
@@ -75,6 +81,11 @@ plugin's own methods are under the `notion` namespace and take `account` when se
   `tools["notion-work"]["notion-create-attachment"]`.
 - A delete: `tools["notion-work"]["notion-delete-pages"]`, `tools["notion-work"]["notion-delete-databases"]` or
   `tools["notion-work"]["notion-delete-comment"]`.
+- A page move, copy or restore: `tools["notion-work"]["notion-move-pages"]`,
+  `tools["notion-work"]["notion-duplicate-page"]` and `tools["notion-work"]["notion-restore-pages"]`; the typed
+  actions `notion.page-move`, `notion.page-duplicate` and `notion.page-restore` preview them first.
+- A database or view: the typed actions `notion.database-create`, `notion.database-update` and `notion.view-create`
+  preview them first; `notion-create-view` and `notion-update-view` also stay available as pass-through tools.
 - A page's version history: `tools["notion-work"]["notion-get-version-changes"]` and
   `tools["notion-work"]["notion-view-version"]`; `tools["notion-work"]["notion-restore-version"]` replaces a page
   with a past version and is a delete.

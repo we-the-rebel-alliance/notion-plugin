@@ -10,9 +10,11 @@ import { actionHandlers } from "../../src/actions.ts"
 import { accountsAddHandler, accountsRemoveHandler } from "../../src/handlers/accounts-manage.ts"
 import { accountsListHandler } from "../../src/handlers/accounts-list.ts"
 import { calendarAgendaHandler } from "../../src/handlers/calendar.ts"
+import { commentsReadHandler } from "../../src/handlers/comments.ts"
 import { databasesReadHandler } from "../../src/handlers/databases.ts"
 import { eventsHandler } from "../../src/handlers/events.ts"
 import { probeHandler } from "../../src/handlers/probe.ts"
+import { usersReadHandler } from "../../src/handlers/users.ts"
 import { planRevokeHandler, revokeHandler } from "../../src/handlers/revoke.ts"
 import { createStatus } from "../../src/handlers/status.ts"
 import { manifest, PACKAGE, version } from "../../src/manifest.ts"
@@ -92,6 +94,8 @@ export async function createRegistered(options: HarnessOptions = {}): Promise<Re
     events_list: eventsHandler(provider, cache),
     calendar_agenda: calendarAgendaHandler(provider),
     databases_read: databasesReadHandler(provider),
+    comments_read: commentsReadHandler(provider),
+    users_read: usersReadHandler(provider),
     plan_revoke: planRevokeHandler(),
     revoke: revokeHandler({
       clearIdentity: (alias) => cache.clear(alias),

@@ -23,8 +23,20 @@ Every method, source, action and bus event the manifest declares.
 | `commit_page_update` | write | optional | `notion-get-self`, `notion-update-page` |
 | `plan_page_delete` | read | optional | `notion-get-self` |
 | `commit_page_delete` | delete | optional | `notion-get-self`, `notion-delete-pages` |
+| `plan_page_move` | read | optional | `notion-get-self` |
+| `commit_page_move` | share | optional | `notion-get-self`, `notion-move-pages` |
+| `plan_page_duplicate` | read | optional | `notion-get-self` |
+| `commit_page_duplicate` | write | optional | `notion-get-self`, `notion-duplicate-page` |
+| `plan_page_restore` | read | optional | `notion-get-self` |
+| `commit_page_restore` | write | optional | `notion-get-self`, `notion-restore-pages` |
 | `plan_meeting_note_create` | read | optional | `notion-get-self` |
 | `commit_meeting_note_create` | write | optional | `notion-get-self`, `notion-create-meeting-note` |
+| `plan_database_create` | read | optional | `notion-get-self` |
+| `commit_database_create` | write | optional | `notion-get-self`, `notion-create-database` |
+| `plan_database_update` | read | optional | `notion-get-self` |
+| `commit_database_update` | write | optional | `notion-get-self`, `notion-update-data-source` |
+| `plan_view_create` | read | optional | `notion-get-self` |
+| `commit_view_create` | write | optional | `notion-get-self`, `notion-create-view` |
 | `plan_calendar_create` | read | optional | `notion-get-self`, `notion-calendar-list-calendars` |
 | `commit_calendar_create` | send | optional | `notion-get-self`, `notion-calendar-list-calendars`, `notion-calendar-create-events` |
 | `plan_calendar_update` | read | optional | `notion-get-self`, `notion-calendar-list-events` |
@@ -33,6 +45,8 @@ Every method, source, action and bus event the manifest declares.
 | `commit_calendar_cancel` | delete | optional | `notion-get-self`, `notion-calendar-list-events`, `notion-calendar-cancel-events` |
 | `calendar_agenda` | read | optional | `notion-calendar-list-events` |
 | `databases_read` | read | optional | `notion-query-data-sources`, `notion-search` |
+| `comments_read` | read | optional | `notion-get-comments` |
+| `users_read` | read | optional | `notion-get-users` |
 | `mcp:notion-ai-search` | read | none | none |
 | `mcp:notion-connector-search` | read | none | none |
 | `mcp:notion-calendar-cancel-events` | delete | none | none |
@@ -120,6 +134,8 @@ Every method, source, action and bus event the manifest declares.
 | `notion.pages` | events | `doc` | `events_list` | document | true | `notion-get-self`, `notion-search` | free |
 | `notion.calendar` | snapshot | `agenda` | `calendar_agenda` | calendar | true | `notion-calendar-list-events` | free |
 | `notion.databases` | snapshot | `table` | `databases_read` | document | true | `notion-query-data-sources`, `notion-search` | free |
+| `notion.comments` | snapshot | `table` | `comments_read` | document | true | `notion-get-comments` | free |
+| `notion.users` | snapshot | `table` | `users_read` | document | true | `notion-get-users` | free |
 
 ### Actions
 
@@ -130,7 +146,13 @@ Every method, source, action and bus event the manifest declares.
 | `notion.page-create` | notify | `plan_page_create` | `commit_page_create` |
 | `notion.page-update` | local | `plan_page_update` | `commit_page_update` |
 | `notion.page-delete` | irreversible | `plan_page_delete` | `commit_page_delete` |
+| `notion.page-move` | local | `plan_page_move` | `commit_page_move` |
+| `notion.page-duplicate` | notify | `plan_page_duplicate` | `commit_page_duplicate` |
+| `notion.page-restore` | local | `plan_page_restore` | `commit_page_restore` |
 | `notion.meeting-note-create` | local | `plan_meeting_note_create` | `commit_meeting_note_create` |
+| `notion.database-create` | local | `plan_database_create` | `commit_database_create` |
+| `notion.database-update` | local | `plan_database_update` | `commit_database_update` |
+| `notion.view-create` | local | `plan_view_create` | `commit_view_create` |
 | `notion.calendar-create` | notify | `plan_calendar_create` | `commit_calendar_create` |
 | `notion.calendar-update` | notify | `plan_calendar_update` | `commit_calendar_update` |
 | `notion.calendar-cancel` | irreversible | `plan_calendar_cancel` | `commit_calendar_cancel` |
@@ -171,6 +193,15 @@ the authority capability "notion.calendar.time_zone". The handler reads one wind
 most fifty events, oldest first; an omitted `to` ends seven days after the start. It declares no scope keys and refuses
 a restricted selection.
 
+`comments_read` reads `notion.comments`, a personal `document` snapshot with `signals: ["bus"]`, `output: "table"`,
+bounded `page_id` and `include_resolved` params and no scope keys. It reads one page's comments through
+`notion-get-comments`, hides resolved threads unless `include_resolved` is true, and answers id, page, discussion,
+author, text, created time, resolved state and https link. It declares no scope keys and refuses a restricted selection.
+
+`users_read` reads `notion.users`, a personal `document` snapshot with `signals: ["bus"]`, `output: "table"`, bounded
+`query` and `limit` params and no scope keys. It reads the workspace's members and bots through `notion-get-users` and
+answers id, name, type and email. It declares no scope keys and refuses a restricted selection.
+
 `databases_read` reads `notion.databases`, a personal `document` snapshot with `signals: ["bus"]`, `output: "table"`,
 bounded `database` and `limit` params and an opaque `databases` scope array of 1 to 64 exact data source ids or URLs
 (including URLs over 200 characters; exact equality, no independent subset). `database` is bound to the authority
@@ -184,16 +215,16 @@ for the exact resolved request value, account, scope and destination.
 
 Every `mcp:<tool>` row is a pass-through tool of Notion's own MCP server. The plugin neither registers nor proxies it:
 OpenCode names it `<server>_<tool>`, and the alias selects the server. All of them take no `account`; use the server
-name, or sign in with the account whose tools you want. All 79 tools are classified individually; the ten sensitive
-reads (member and contact listings, private pages, memory and connector search, and the four session-content reads)
-carry `effect: "ask"` even at `all`, and `notion-connector-search` searches the sources connected in Notion rather than
-Notion pages. The plugin emits no bus nudge for pass-through writes because the vendor's server owns them.
+name, or sign in with the account whose tools you want. All 79 tools are classified individually, and
+`notion-connector-search` searches the sources connected in Notion rather than Notion pages. Permissions are
+allow-by-default under `all`; `ask-changes` asks before every mutating call, `read-only` denies mutating calls, and a
+user rule or `effect: "deny"` always applies. The plugin emits no bus nudge for pass-through writes because the vendor's server owns them.
 
 `accounts_list` lists every connected Notion account alias (`{ account, userId, name, workspaceId?, workspace?, active }`) in
 options order, omitting signed-out aliases.
 
 `notion.revoke` (`effects: ["local"]`) pairs `plan_revoke` and `revoke` to clear cached identity and reset one alias's MCP
-connection to `needs_auth` without affecting other aliases. The eight typed actions each declare `effects`, `reversible: false`,
+connection to `needs_auth` without affecting other aliases. The fourteen typed actions each declare `effects`, `reversible: false`,
 form titles for every input field, an effect-free preview and a `trust: "untrusted"` commit wrapper. Notion's own writes
 remain `mcp:` rows in Methods with their class and effect, owned by Notion's MCP server and OpenCode's access rules.
 
@@ -208,11 +239,17 @@ Each action declares its source, the events and input field for the person's wor
 | `notion.page-create` | `notion.pages` | none | none | Creates a new page with a caller-supplied title and destination rather than acting on an existing event. |
 | `notion.page-update` | `notion.pages` | `doc` (`page_id: ids.page_id`) | `content` (defaults `command` to `insert_content` when omitted) | none |
 | `notion.page-delete` | `notion.pages` | `doc` (`page_id: ids.page_id`) | none (takes only the page id) | none |
+| `notion.page-move` | `notion.pages` | `doc` (`page_id: ids.page_id`) | none (takes only the page id and new parent) | none |
+| `notion.page-duplicate` | `notion.pages` | `doc` (`page_id: ids.page_id`) | none (takes only the page id) | none |
+| `notion.page-restore` | `notion.pages` | `doc` (`page_id: ids.page_id`) | none (takes only the page id) | none |
 | `notion.meeting-note-create` | `notion.pages` | none | none | Creates a new meeting note that does not correspond to a `doc` event in `notion.pages`. |
+| `notion.database-create` | `notion.databases` | none | none | Creates a new database under a parent page because `notion.databases` is a snapshot source that emits no events. |
+| `notion.database-update` | `notion.databases` | none | none | Updates database metadata identified by a snapshot read because `notion.databases` emits no events. |
+| `notion.view-create` | `notion.databases` | none | none | Creates a saved view on a database identified by a snapshot read because `notion.databases` emits no events. |
 | `notion.calendar-create` | `notion.calendar` | none | none | Creates new calendar events from scratch because `notion.calendar` is a snapshot source that emits no events. |
 | `notion.calendar-update` | `notion.calendar` | none | none | Updates existing calendar events identified by a snapshot read because `notion.calendar` emits no events. |
 | `notion.calendar-cancel` | `notion.calendar` | none | none | Cancels existing calendar events identified by a snapshot read because `notion.calendar` emits no events. |
 
-All nine actions keep `reversible: false` because no separate tested undo action ships; `notion.page-update` notes that
-Notion's version history keeps earlier copies, and `notion.page-delete` notes that `notion-restore-pages` can restore
-pages from Trash until Trash is emptied.
+All fifteen actions keep `reversible: false` because no separate tested undo action ships; `notion.page-update` notes
+that Notion's version history keeps earlier copies, and `notion.page-delete` notes that `notion-restore-pages` can
+restore pages from Trash until Trash is emptied.

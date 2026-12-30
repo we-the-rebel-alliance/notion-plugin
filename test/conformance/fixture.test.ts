@@ -11,9 +11,11 @@ import { manifest, PACKAGE, version } from "../../src/manifest.ts"
 import { manifestHash as hashManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { createStatus } from "../../src/handlers/status.ts"
 import { calendarAgendaHandler } from "../../src/handlers/calendar.ts"
+import { commentsReadHandler } from "../../src/handlers/comments.ts"
 import { databasesReadHandler } from "../../src/handlers/databases.ts"
 import { eventsHandler } from "../../src/handlers/events.ts"
 import { probeHandler } from "../../src/handlers/probe.ts"
+import { usersReadHandler } from "../../src/handlers/users.ts"
 import { planRevokeHandler, revokeHandler } from "../../src/handlers/revoke.ts"
 import { actionHandlers } from "../../src/actions.ts"
 import { identities } from "../../src/provider/identity.ts"
@@ -43,7 +45,13 @@ const ACTION_INPUT: Readonly<Record<string, Readonly<Record<string, unknown>>>> 
   "notion.page-create": { title: "Migration retrospective", parent: { page_id: "p-work-1" }, content: "What went well, and what did not." },
   "notion.page-update": { page_id: "p-work-1", command: "update_properties", properties: { title: "Queue migration notes, revised" } },
   "notion.page-delete": { page_ids: ["p-work-1"] },
+  "notion.page-move": { page_id: "p-work-2", new_parent: { page_id: "p-work-1" } },
+  "notion.page-duplicate": { page_id: "p-work-1" },
+  "notion.page-restore": { page_id: "p-work-1" },
   "notion.meeting-note-create": { title: "Queue migration standup", content: "Decisions and owners.", calendar_event: { accountId: "cal-ana", calendarId: "cal-work", eventId: "event-standup" } },
+  "notion.database-create": { parent_page_id: "p-work-1", title: "Migration tracker", description: "Tracks the queue migration." },
+  "notion.database-update": { data_source_id: "collection://tracker", title: "Queue tracker", description: "Updated tracker." },
+  "notion.view-create": { data_source_id: "collection://tracker", name: "Late", type: "table" },
   "notion.calendar-create": {
     time_zone: "Europe/London",
     events: [
@@ -94,6 +102,8 @@ async function recorded() {
     events_list: eventsHandler(provider, cache, () => NOW),
     calendar_agenda: calendarAgendaHandler(provider, () => NOW),
     databases_read: databasesReadHandler(provider, () => NOW),
+    comments_read: commentsReadHandler(provider, () => NOW),
+    users_read: usersReadHandler(provider, () => NOW),
     plan_revoke: planRevokeHandler(),
     revoke: revokeHandler({ clearIdentity: (alias) => cache.clear(alias) }),
     ...actionHandlers(provider, cache, () => NOW),
@@ -102,6 +112,8 @@ async function recorded() {
   const probeWork = await handlers.probe.run({ source: "pages" }, methodCall("work"))
   const probeCalendar = await handlers.probe.run({ source: "calendar" }, methodCall("work"))
   const probeDatabases = await handlers.probe.run({ source: "databases" }, methodCall("work"))
+  const probeComments = await handlers.probe.run({ source: "comments" }, methodCall("work"))
+  const probeUsers = await handlers.probe.run({ source: "users" }, methodCall("work"))
   const probePersonal = await handlers.probe.run({ source: "pages" }, methodCall("personal"))
   const workPage = await handlers.events_list.run({ source: "pages", since: "2026-11-15" }, methodCall("work"))
   const personalPage = await handlers.events_list.run({ source: "pages", since: "2026-11-15" }, methodCall("personal"))
@@ -111,6 +123,10 @@ async function recorded() {
   const calendarPersonal = await handlers.calendar_agenda.run({ source: "calendar", from: "2026-11-20T00:00:00.000Z", to: "2026-11-30T00:00:00.000Z", time_zone: "Europe/London" }, methodCall("personal"))
   const databasesWork = await handlers.databases_read.run({ source: "databases" }, methodCall("work"))
   const databaseRows = await handlers.databases_read.run({ source: "databases", database: "collection://tracker", limit: 1 }, methodCall("work"))
+  const commentsWork = await handlers.comments_read.run({ source: "comments", page_id: "p-work-1" }, methodCall("work"))
+  const commentsResolved = await handlers.comments_read.run({ source: "comments", page_id: "p-work-1", include_resolved: true }, methodCall("work"))
+  const usersWork = await handlers.users_read.run({ source: "users" }, methodCall("work"))
+  const usersQuery = await handlers.users_read.run({ source: "users", query: "Ana", limit: 1 }, methodCall("work"))
 
   const revokePreview = (await handlers.plan_revoke.run({}, methodCall("work"))) as { output: unknown; changes: unknown; cost: unknown; trust: unknown }
   const revokeCommit = await handlers.revoke.run({ planId: "plan_fixture_revoke_1" }, { ...methodCall("work"), plan: revokePreview } as never)
@@ -125,6 +141,8 @@ async function recorded() {
     plan_revoke: {},
     calendar_agenda: { source: "calendar", from: "2026-11-20T00:00:00.000Z", to: "2026-11-30T00:00:00.000Z", time_zone: "Europe/London" },
     databases_read: { source: "databases" },
+    comments_read: { source: "comments", page_id: "p-work-1" },
+    users_read: { source: "users" },
   }
   for (const action of ACTIONS) {
     const input = ACTION_INPUT[action.id]
@@ -226,6 +244,16 @@ async function recorded() {
         snapshot: { input: { source: "databases" }, answer: databasesWork },
         cases: [{ case: "one data source's first row", input: { source: "databases", database: "collection://tracker", limit: 1 }, answer: databaseRows }],
         probe: { answer: probeDatabases },
+      },
+      "notion.comments": {
+        snapshot: { input: { source: "comments", page_id: "p-work-1" }, answer: commentsWork },
+        cases: [{ case: "including resolved threads", input: { source: "comments", page_id: "p-work-1", include_resolved: true }, answer: commentsResolved }],
+        probe: { answer: probeComments },
+      },
+      "notion.users": {
+        snapshot: { input: { source: "users" }, answer: usersWork },
+        cases: [{ case: "one matching member", input: { source: "users", query: "Ana", limit: 1 }, answer: usersQuery }],
+        probe: { answer: probeUsers },
       },
     },
     events: { emitted: [...new Set([...emitted, ...committed])], status: statusAnswer },

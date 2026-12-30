@@ -23,6 +23,12 @@ const COMMENT_TOOL = "notion-create-comment"
 const PAGE_CREATE_TOOL = "notion-create-pages"
 const PAGE_UPDATE_TOOL = "notion-update-page"
 const PAGE_DELETE_TOOL = "notion-delete-pages"
+const PAGE_MOVE_TOOL = "notion-move-pages"
+const PAGE_DUPLICATE_TOOL = "notion-duplicate-page"
+const PAGE_RESTORE_TOOL = "notion-restore-pages"
+const DATABASE_CREATE_TOOL = "notion-create-database"
+const DATABASE_UPDATE_TOOL = "notion-update-data-source"
+const VIEW_CREATE_TOOL = "notion-create-view"
 const MEETING_NOTE_TOOL = "notion-create-meeting-note"
 const CALENDAR_CREATE_TOOL = "notion-calendar-create-events"
 const CALENDAR_UPDATE_TOOL = "notion-calendar-update-events"
@@ -284,6 +290,7 @@ function view(action: ActionSpec, account: string, summary: string, input: Plain
 }
 
 const pageParty = (id: string): Party => ({ id: `notion-page:${cut(id, 300)}`, label: "Everyone who can see the page" })
+const databaseParty = (id: string): Party => ({ id: `notion-database:${cut(id, 300)}`, label: "Everyone who can see the database" })
 const calendarParty = (accountId: string, calendarId: string): Party => ({ id: `notion-calendar:${cut(accountId, 150)}/${cut(calendarId, 150)}`, label: "Everyone who can see the calendar" })
 const eventParty = (eventId: string): Party => ({ id: `notion-event:${cut(eventId, 300)}`, label: "Everyone invited to the event" })
 
@@ -682,6 +689,351 @@ const PAGE_DELETE: ActionSpec = {
       output: view(PAGE_DELETE, account, summary, call),
       changes: [summary, "Everyone who could see them loses them, and every link to them stops working.", "Trash is not erasure: notion-restore-pages can restore them until Trash is emptied."],
       reaches: boundedParties(ids.map(pageParty)),
+    }
+  },
+}
+
+/** `notion.page-move`: pages or database rows moved under a new parent. */
+const PAGE_MOVE: ActionSpec = {
+  id: "notion.page-move",
+  title: "Move pages",
+  description: "Move up to twenty Notion pages or database rows under a page, database or data source. The new parent changes who inherits access.",
+  effects: ["local"],
+  reversible: false,
+  commitClass: "share",
+  capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
+  tool: PAGE_MOVE_TOOL,
+  preview: "plan_page_move",
+  commit: "commit_page_move",
+  appliesTo: [PAGES_CAPABILITY],
+  appliesToEvents: [{ kind: "doc", input: { page_id: "ids.page_id" } }],
+  input: inputWithAccount(
+    {
+      page_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Page", description: "The id of one page or database row to move. Use this or page_or_database_ids, not both." },
+      page_or_database_ids: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        title: "Pages",
+        description: "The ids of the pages or database rows to move. Use this or page_id, not both.",
+        items: { type: "string", minLength: 1, maxLength: ID_MAX },
+      },
+      new_parent: {
+        type: "object",
+        title: "New parent",
+        description: "Where the pages go: exactly one of page_id, database_id or data_source_id.",
+        properties: {
+          page_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Page" },
+          database_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Database" },
+          data_source_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Data source" },
+        },
+        additionalProperties: false,
+      },
+    },
+    ["new_parent"],
+    "Move pages",
+  ),
+  output: ACTION_OUTPUT,
+  plan(input, account) {
+    const single = input["page_id"]
+    const listed = input["page_or_database_ids"]
+    const hasSingle = single !== undefined && single !== null
+    const hasListed = listed !== undefined && listed !== null
+    if (hasSingle && hasListed) throw inputInvalid("pass page_id or page_or_database_ids, not both")
+    if (!hasSingle && !hasListed) throw inputInvalid("pass page_id or page_or_database_ids")
+    let ids: string[]
+    if (hasSingle) {
+      ids = [requiredText(input, "page_id", ID_MAX)]
+    } else {
+      if (!Array.isArray(listed) || listed.length === 0 || listed.length > 20) throw inputInvalid("page_or_database_ids must hold 1 to 20 ids")
+      const seen = new Set<string>()
+      ids = listed.map((entry, index) => {
+        if (typeof entry !== "string" || entry.trim() === "" || entry.trim().length > ID_MAX) throw inputInvalid(`page_or_database_ids[${index}] must be a page id`)
+        const id = entry.trim()
+        if (seen.has(id)) throw inputInvalid(`page_or_database_ids[${index}] repeats an earlier id`)
+        seen.add(id)
+        return id
+      })
+    }
+    const heldParent = input["new_parent"]
+    if (!plain(heldParent)) throw inputInvalid("new_parent must be an object")
+    const parentKeys = (["page_id", "database_id", "data_source_id"] as const).filter(
+      (key) => typeof heldParent[key] === "string" && (heldParent[key] as string).trim() !== "",
+    )
+    if (parentKeys.length !== 1) throw inputInvalid("new_parent must name exactly one of page_id, database_id or data_source_id")
+    const parentKey = parentKeys[0]!
+    const parentId = (heldParent[parentKey] as string).trim()
+    if (parentId.length > ID_MAX) throw inputInvalid("new_parent id is too long")
+    const call = { page_or_database_ids: ids, new_parent: { [parentKey]: parentId } }
+    const summary = `Move ${ids.length === 1 ? "the page" : `${ids.length} pages`} under the ${parentKey.replace("_id", "")} ${cut(parentId, 120)}.`
+    return {
+      tool: PAGE_MOVE_TOOL,
+      input: call,
+      output: view(PAGE_MOVE, account, summary, call),
+      changes: [summary, "Everyone who can see the new parent may gain access, and people who relied on the old parent may lose it.", "The moved pages keep their content and links."],
+      reaches: boundedParties([pageParty(parentId), ...ids.map(pageParty)]),
+    }
+  },
+}
+
+/** `notion.page-duplicate`: one copy of a page. */
+const PAGE_DUPLICATE: ActionSpec = {
+  id: "notion.page-duplicate",
+  title: "Duplicate a page",
+  description: "Create one copy of a Notion page, leaving the source page unchanged.",
+  effects: ["notify"],
+  reversible: false,
+  commitClass: "write",
+  capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
+  tool: PAGE_DUPLICATE_TOOL,
+  preview: "plan_page_duplicate",
+  commit: "commit_page_duplicate",
+  appliesTo: [PAGES_CAPABILITY],
+  appliesToEvents: [{ kind: "doc", input: { page_id: "ids.page_id" } }],
+  input: inputWithAccount(
+    {
+      page_id: { type: "string", minLength: 1, maxLength: 2_048, title: "Page", description: "The page's id, with or without dashes, or its Notion URL." },
+    },
+    ["page_id"],
+    "Duplicate a page",
+  ),
+  output: ACTION_OUTPUT,
+  plan(input, account) {
+    const pageId = requiredText(input, "page_id")
+    const call = { page_id: pageId }
+    const summary = `Create a copy of the page ${pageId}.`
+    return {
+      tool: PAGE_DUPLICATE_TOOL,
+      input: call,
+      output: view(PAGE_DUPLICATE, account, summary, call),
+      changes: [summary, "Everyone who can see the source page can see the copy, and the source page is unchanged.", "The copy can be moved or trashed afterwards."],
+      reaches: [pageParty(pageId)],
+    }
+  },
+}
+
+/** `notion.page-restore`: pages from Trash. */
+const PAGE_RESTORE: ActionSpec = {
+  id: "notion.page-restore",
+  title: "Restore pages",
+  description: "Restore up to twenty Notion pages or database rows from Trash.",
+  effects: ["local"],
+  reversible: false,
+  commitClass: "write",
+  capability: PAGES_CAPABILITY,
+  alsoCapabilities: [DATABASES_CAPABILITY],
+  tool: PAGE_RESTORE_TOOL,
+  preview: "plan_page_restore",
+  commit: "commit_page_restore",
+  appliesTo: [PAGES_CAPABILITY],
+  appliesToEvents: [{ kind: "doc", input: { page_id: "ids.page_id" } }],
+  input: inputWithAccount(
+    {
+      page_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Page", description: "The id of one page or database row to restore. Use this or page_ids, not both." },
+      page_ids: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        title: "Pages",
+        description: "The ids of the pages or database rows to restore. Use this or page_id, not both.",
+        items: { type: "string", minLength: 1, maxLength: ID_MAX },
+      },
+    },
+    [],
+    "Restore pages",
+  ),
+  output: ACTION_OUTPUT,
+  plan(input, account) {
+    const single = input["page_id"]
+    const listed = input["page_ids"]
+    const hasSingle = single !== undefined && single !== null
+    const hasListed = listed !== undefined && listed !== null
+    if (hasSingle && hasListed) throw inputInvalid("pass page_id or page_ids, not both")
+    if (!hasSingle && !hasListed) throw inputInvalid("pass page_id or page_ids")
+    let ids: string[]
+    if (hasSingle) {
+      ids = [requiredText(input, "page_id", ID_MAX)]
+    } else {
+      if (!Array.isArray(listed) || listed.length === 0 || listed.length > 20) throw inputInvalid("page_ids must hold 1 to 20 page ids")
+      const seen = new Set<string>()
+      ids = listed.map((entry, index) => {
+        if (typeof entry !== "string" || entry.trim() === "" || entry.trim().length > ID_MAX) throw inputInvalid(`page_ids[${index}] must be a page id`)
+        const id = entry.trim()
+        if (seen.has(id)) throw inputInvalid(`page_ids[${index}] repeats an earlier page id`)
+        seen.add(id)
+        return id
+      })
+    }
+    const call = { page_ids: ids }
+    const summary = `Restore ${ids.length === 1 ? "the page" : `${ids.length} pages`} from Trash: ${cut(ids.join(", "), 300)}.`
+    return {
+      tool: PAGE_RESTORE_TOOL,
+      input: call,
+      output: view(PAGE_RESTORE, account, summary, call),
+      changes: [summary, "Everyone who could see them regains access, and their links work again.", "A page returns under its previous parent where Notion still keeps it."],
+      reaches: boundedParties(ids.map(pageParty)),
+    }
+  },
+}
+
+/** `notion.database-create`: one database under a page. */
+const DATABASE_CREATE: ActionSpec = {
+  id: "notion.database-create",
+  title: "Create a database",
+  description: "Create one Notion database under a page with an optional description, property schema and database type.",
+  effects: ["local"],
+  reversible: false,
+  commitClass: "write",
+  capability: DATABASES_CAPABILITY,
+  tool: DATABASE_CREATE_TOOL,
+  preview: "plan_database_create",
+  commit: "commit_database_create",
+  appliesTo: [DATABASES_CAPABILITY],
+  input: inputWithAccount(
+    {
+      parent_page_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Parent page", description: "The id of the page the database is created under." },
+      title: { type: "string", minLength: 1, maxLength: 500, title: "Title", description: "The database's title." },
+      description: { type: "string", maxLength: 2_000, title: "Description", description: "Optional description shown under the title." },
+      schema: { type: "object", additionalProperties: true, title: "Schema", description: "Optional property schema by property name, using Notion's property configuration objects." },
+      database_type: { type: "string", minLength: 1, maxLength: 64, title: "Database type", description: "Optional Notion database type when the workspace uses one." },
+    },
+    ["parent_page_id", "title"],
+    "Create a database",
+  ),
+  output: ACTION_OUTPUT,
+  plan(input, account) {
+    const parentPageId = requiredText(input, "parent_page_id", ID_MAX)
+    const title = requiredText(input, "title", 500)
+    const description = text(input, "description", 2_000)
+    const heldSchema = input["schema"]
+    if (heldSchema !== undefined && heldSchema !== null && !plain(heldSchema)) throw inputInvalid("schema must be an object")
+    const schema = heldSchema === undefined || heldSchema === null ? undefined : (heldSchema as Plain)
+    if (schema !== undefined && Buffer.byteLength(JSON.stringify(schema)) > 16_000) throw inputInvalid("schema is too large for a plan; keep it under 16000 bytes")
+    const databaseType = text(input, "database_type", 64)
+    const call = {
+      parent: { page_id: parentPageId },
+      title,
+      ...(description === undefined ? {} : { description }),
+      ...(schema === undefined ? {} : { schema }),
+      ...(databaseType === undefined ? {} : { database_type: databaseType }),
+    }
+    const summary = `Create the database "${cut(title, 120)}" under the page ${parentPageId}.`
+    return {
+      tool: DATABASE_CREATE_TOOL,
+      input: call,
+      output: view(DATABASE_CREATE, account, summary, call),
+      changes: [summary, "Everyone who can see the parent page can see the database and its rows.", "The database can be updated or trashed afterwards."],
+      reaches: [pageParty(parentPageId)],
+    }
+  },
+}
+
+/** `notion.database-update`: one data source's title, description or inline state. */
+const DATABASE_UPDATE: ActionSpec = {
+  id: "notion.database-update",
+  title: "Update a database",
+  description: "Update one Notion data source's title, description or inline state. Destructive schema and trash changes stay with the vendor's own tools.",
+  effects: ["local"],
+  reversible: false,
+  commitClass: "write",
+  capability: DATABASES_CAPABILITY,
+  tool: DATABASE_UPDATE_TOOL,
+  preview: "plan_database_update",
+  commit: "commit_database_update",
+  appliesTo: [DATABASES_CAPABILITY],
+  input: inputWithAccount(
+    {
+      data_source_id: { type: "string", minLength: 1, maxLength: 2_048, pattern: "\\S", title: "Data source", description: "The data source id or URL to update." },
+      title: { type: "string", minLength: 1, maxLength: 500, title: "New title", description: "The database's new title." },
+      description: { type: "string", maxLength: 2_000, title: "New description", description: "The database's new description; an empty string clears it." },
+      is_inline: { type: "boolean", title: "Inline", description: "Whether the database is shown inline on its parent page." },
+    },
+    ["data_source_id"],
+    "Update a database",
+  ),
+  output: ACTION_OUTPUT,
+  plan(input, account) {
+    const dataSourceId = requiredText(input, "data_source_id", 2_048)
+    const title = text(input, "title", 500)
+    const rawDescription = input["description"]
+    if (rawDescription !== undefined && rawDescription !== null && typeof rawDescription !== "string") throw inputInvalid("description must be a string")
+    const description = typeof rawDescription === "string" ? rawDescription.trim() : undefined
+    if (description !== undefined && description.length > 2_000) throw inputInvalid("description must be at most 2000 characters")
+    const isInline = flag(input, "is_inline")
+    if (title === undefined && description === undefined && isInline === undefined) throw inputInvalid("pass at least one of title, description or is_inline")
+    const call = {
+      data_source_id: dataSourceId,
+      ...(title === undefined ? {} : { title }),
+      ...(description === undefined ? {} : { description }),
+      ...(isInline === undefined ? {} : { is_inline: isInline }),
+    }
+    const summary = `Update the database metadata for data source ${cut(dataSourceId, 160)}.`
+    return {
+      tool: DATABASE_UPDATE_TOOL,
+      input: call,
+      output: view(DATABASE_UPDATE, account, summary, call),
+      changes: [summary, "Everyone who can see the database sees the new title, description or inline state.", "The database's rows and schema are unchanged."],
+      reaches: [databaseParty(dataSourceId)],
+    }
+  },
+}
+
+/** `notion.view-create`: one saved view on a database data source. */
+const VIEW_CREATE: ActionSpec = {
+  id: "notion.view-create",
+  title: "Create a view",
+  description: "Create one saved view on a Notion database data source with a name, type and optional configuration.",
+  effects: ["local"],
+  reversible: false,
+  commitClass: "write",
+  capability: DATABASES_CAPABILITY,
+  tool: VIEW_CREATE_TOOL,
+  preview: "plan_view_create",
+  commit: "commit_view_create",
+  appliesTo: [DATABASES_CAPABILITY],
+  input: inputWithAccount(
+    {
+      data_source_id: { type: "string", minLength: 1, maxLength: 2_048, pattern: "\\S", title: "Data source", description: "The data source id or URL the view belongs to." },
+      name: { type: "string", minLength: 1, maxLength: 500, title: "Name", description: "The view's name." },
+      type: { type: "string", minLength: 1, maxLength: 64, title: "Type", description: "The view type Notion names, such as table, board, list, calendar, timeline or gallery." },
+      database_id: { type: "string", minLength: 1, maxLength: ID_MAX, title: "Database", description: "Optional database id when the data source belongs to one." },
+      parent_page_id: { type: "string", minLength: 1, maxLength: 2_048, title: "Parent page", description: "Optional page id that holds the view when it is separate from the database." },
+      show_data_source_title: { type: "boolean", title: "Show data source title", description: "Whether the view shows the data source's title." },
+      configure: { type: "object", additionalProperties: true, title: "Configuration", description: "Optional view configuration using Notion's own fields, such as filters or sorts." },
+    },
+    ["data_source_id", "name", "type"],
+    "Create a view",
+  ),
+  output: ACTION_OUTPUT,
+  plan(input, account) {
+    const dataSourceId = requiredText(input, "data_source_id", 2_048)
+    const name = requiredText(input, "name", 500)
+    const type = requiredText(input, "type", 64)
+    const databaseId = text(input, "database_id", ID_MAX)
+    const parentPageId = text(input, "parent_page_id", 2_048)
+    const showTitle = flag(input, "show_data_source_title")
+    const heldConfigure = input["configure"]
+    if (heldConfigure !== undefined && heldConfigure !== null && !plain(heldConfigure)) throw inputInvalid("configure must be an object")
+    const configure = heldConfigure === undefined || heldConfigure === null ? undefined : (heldConfigure as Plain)
+    if (configure !== undefined && Buffer.byteLength(JSON.stringify(configure)) > 16_000) throw inputInvalid("configure is too large for a plan; keep it under 16000 bytes")
+    const call = {
+      data_source_id: dataSourceId,
+      name,
+      type,
+      ...(databaseId === undefined ? {} : { database_id: databaseId }),
+      ...(parentPageId === undefined ? {} : { parent_page_id: parentPageId }),
+      ...(showTitle === undefined ? {} : { show_data_source_title: showTitle }),
+      ...(configure === undefined ? {} : { configure }),
+    }
+    const summary = `Create the view "${cut(name, 120)}" of type ${type} on data source ${cut(dataSourceId, 120)}.`
+    return {
+      tool: VIEW_CREATE_TOOL,
+      input: call,
+      output: view(VIEW_CREATE, account, summary, call),
+      changes: [summary, `Everyone who can see the database can use the new view named "${cut(name, 80)}".`, "The view can be updated or deleted afterwards."],
+      reaches: [databaseParty(dataSourceId)],
     }
   },
 }
@@ -1622,7 +1974,22 @@ const CALENDAR_CANCEL: ActionSpec = {
 }
 
 /** Every action, in the order the manifest declares them. */
-export const ACTIONS: readonly ActionSpec[] = [COMMENT, PAGE_CREATE, PAGE_UPDATE, PAGE_DELETE, MEETING_NOTE, CALENDAR_CREATE, CALENDAR_UPDATE, CALENDAR_CANCEL]
+export const ACTIONS: readonly ActionSpec[] = [
+  COMMENT,
+  PAGE_CREATE,
+  PAGE_UPDATE,
+  PAGE_DELETE,
+  PAGE_MOVE,
+  PAGE_DUPLICATE,
+  PAGE_RESTORE,
+  MEETING_NOTE,
+  DATABASE_CREATE,
+  DATABASE_UPDATE,
+  VIEW_CREATE,
+  CALENDAR_CREATE,
+  CALENDAR_UPDATE,
+  CALENDAR_CANCEL,
+]
 
 /** The methods and actions `package.json` declares, rendered from {@link ACTIONS}, so the two cannot drift apart. */
 export function actionManifest(): { readonly methods: Record<string, MethodItem>; readonly actions: readonly Plain[] } {
@@ -1637,13 +2004,11 @@ export function actionManifest(): { readonly methods: Record<string, MethodItem>
       plans: true,
       operations: previewOperations,
     }
-    const ask = action.effects.some((effect) => effect !== "local") || action.commitClass !== "write" && action.commitClass !== "read"
     methods[action.commit] = {
       class: action.commitClass,
       accounts: "optional",
       operations: commitOperations,
       commits: action.preview,
-      ...(ask ? { effect: "ask" as const } : {}),
     }
     actions.push({
       id: action.id,
@@ -1818,6 +2183,12 @@ const ACTION_SUCCESS_STATUSES: Readonly<Record<string, ReadonlySet<string>>> = {
   "notion.page-create": new Set(["ok", "success", "done", "completed", "created"]),
   "notion.page-update": new Set(["ok", "success", "done", "completed", "updated"]),
   "notion.page-delete": new Set(["ok", "success", "done", "completed", "deleted", "trashed"]),
+  "notion.page-move": new Set(["ok", "success", "done", "completed", "moved", "updated"]),
+  "notion.page-duplicate": new Set(["ok", "success", "done", "completed", "created", "duplicated"]),
+  "notion.page-restore": new Set(["ok", "success", "done", "completed", "restored", "updated"]),
+  "notion.database-create": new Set(["ok", "success", "done", "completed", "created"]),
+  "notion.database-update": new Set(["ok", "success", "done", "completed", "updated"]),
+  "notion.view-create": new Set(["ok", "success", "done", "completed", "created"]),
   "notion.meeting-note-create": new Set(["ok", "success", "done", "completed", "created", "existing"]),
   "notion.calendar-create": new Set(["ok", "success", "done", "completed", "confirmed", "tentative", "scheduled", "created"]),
   "notion.calendar-update": new Set(["ok", "success", "done", "completed", "confirmed", "tentative", "scheduled", "updated"]),
@@ -2171,6 +2542,44 @@ function writeResultProblem(action: ActionSpec, input: Plain, result: unknown): 
         if (plain(entry) && entry["in_trash"] === false) return "an incomplete page-delete result"
       }
       return batchResultProblem(list, { count: ids.length, ids }, "page-delete", (entry) => nonEmpty(entry["id"]), allowed)
+    }
+    case "notion.page-move": {
+      const ids = Array.isArray(input["page_or_database_ids"]) ? input["page_or_database_ids"].flatMap((id) => (typeof id === "string" && id.trim() !== "" ? [id.trim()] : [])) : []
+      const list = Array.isArray(result["moved"]) ? result["moved"] : Array.isArray(result["pages"]) ? result["pages"] : Array.isArray(result["results"]) ? result["results"] : undefined
+      if (list === undefined) return "a partial page-move result"
+      return batchResultProblem(list, { count: ids.length, ids }, "page-move", (entry) => nonEmpty(entry["id"]) ?? nonEmpty(entry["page_id"]), allowed)
+    }
+    case "notion.page-duplicate": {
+      const nested = plain(result["page"]) ? result["page"] : undefined
+      const id = nonEmpty(result["id"]) ?? nonEmpty(result["page_id"]) ?? nonEmpty(result["new_page_id"]) ?? (nested === undefined ? undefined : nonEmpty(nested["id"]))
+      return id === undefined ? "an incomplete page-duplicate result" : undefined
+    }
+    case "notion.page-restore": {
+      const ids = Array.isArray(input["page_ids"]) ? input["page_ids"].flatMap((id) => (typeof id === "string" && id.trim() !== "" ? [id.trim()] : [])) : []
+      const list = Array.isArray(result["restored"]) ? result["restored"] : Array.isArray(result["pages"]) ? result["pages"] : Array.isArray(result["results"]) ? result["results"] : undefined
+      if (list === undefined) return "a partial page-restore result"
+      for (const entry of list) {
+        if (plain(entry) && entry["in_trash"] === true) return "an incomplete page-restore result"
+      }
+      return batchResultProblem(list, { count: ids.length, ids }, "page-restore", (entry) => nonEmpty(entry["id"]) ?? nonEmpty(entry["page_id"]), allowed)
+    }
+    case "notion.database-create": {
+      const nested = plain(result["database"]) ? result["database"] : undefined
+      const id = nonEmpty(result["id"]) ?? nonEmpty(result["database_id"]) ?? nonEmpty(result["data_source_id"]) ?? (nested === undefined ? undefined : nonEmpty(nested["id"]))
+      return id === undefined ? "an incomplete database-create result" : undefined
+    }
+    case "notion.database-update": {
+      const nested = plain(result["database"]) ? result["database"] : plain(result["data_source"]) ? result["data_source"] : undefined
+      const id = nonEmpty(result["id"]) ?? nonEmpty(result["data_source_id"]) ?? nonEmpty(result["database_id"]) ?? (nested === undefined ? undefined : nonEmpty(nested["id"]))
+      if (id === undefined) return "an incomplete database-update result"
+      const inputId = typeof input["data_source_id"] === "string" ? input["data_source_id"] : ""
+      if (inputId.trim() === "" || pageIdKey(id) !== pageIdKey(inputId)) return "an unrelated database-update result"
+      return undefined
+    }
+    case "notion.view-create": {
+      const nested = plain(result["view"]) ? result["view"] : undefined
+      const id = nonEmpty(result["id"]) ?? nonEmpty(result["view_id"]) ?? (nested === undefined ? undefined : nonEmpty(nested["id"]))
+      return id === undefined ? "an incomplete view-create result" : undefined
     }
     case "notion.meeting-note-create":
       return nonEmpty(result["id"]) === undefined ? "an incomplete meeting-note result" : undefined

@@ -38,6 +38,11 @@ for `work`, or `tools["notion"]["notion-search"]` for `default`; a pass-through 
   capability "notion.calendar.time_zone"; a host-authorised databases read needs "notion.databases.database" for a
   supplied `database` and "notion.databases.limit" for the resolved `limit`. The plugin does not verify a host read
   grant itself.
+- `tools.notion.comments_read` answers one page's comments as a `table` after `page_id` (id or URL); resolved threads
+  appear only with `include_resolved: true`. A host-authorised read needs "notion.comments.page_id" and
+  "notion.comments.include_resolved".
+- `tools.notion.users_read` answers the workspace's members and bots as a `table`, with optional `query` and `limit`
+  (1 to 100, default 50). A host-authorised read needs "notion.users.query" and "notion.users.limit".
 - `tools["notion-work"]["notion-search"]` searches Notion pages and databases; `tools["notion-work"]["notion-fetch"]`
   reads the page you will quote or change. A search hit is a title and a highlight, not the page.
 - `tools["notion-work"]["notion-get-comments"]` reads a page's threads and suggestions;
@@ -47,11 +52,11 @@ for `work`, or `tools["notion"]["notion-search"]` for `default`; a pass-through 
 
 ## Access levels
 
-`all` allows every read and change, `ask-changes` asks before a method that is not a read, and `read-only` denies it.
-Notion's 79 pass-through tools are classified individually: a read runs, and a write, send, share, delete, export or
-admin call follows the level. Ten sensitive reads ask even at `all`: member and contact listings, private pages,
-memory and connector search, and the four session-content reads. Sources are personal: pages and databases are
-documents, the calendar is a calendar, and each advertises the bus signal its successful commits emit.
+Permissions are allow-by-default under `all`; `ask-changes` asks before every mutating method or pass-through tool,
+`read-only` denies mutating calls, and a user OpenCode rule or `effect: "deny"` always applies. Notion's 79
+pass-through tools are classified individually: a read runs, and a write, send, share, delete, export or admin call
+follows the level. Sources are personal: pages, databases, comments and users are documents, the calendar is a
+calendar, and each advertises the bus signal its successful commits emit.
 
 ## Errors
 

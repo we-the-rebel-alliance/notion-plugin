@@ -35,12 +35,13 @@ project.
 
 ## Sources and scope
 
-All three sources are `private: true` and carry an explicit category: `notion.pages` and `notion.databases` are
-`document`, and `notion.calendar` is `calendar`. Pages can mix personal pages and databases, so the whole source stays
-personal; there is no item-level relaxation.
+All five sources are `private: true` and carry an explicit category: `notion.pages`, `notion.databases`,
+`notion.comments` and `notion.users` are `document`, and `notion.calendar` is `calendar`. Pages can mix personal pages
+and databases, and comments and users are other people's data, so the whole source stays personal; there is no
+item-level relaxation.
 
-- `notion.pages` and `notion.calendar` declare no scope keys; they accept only explicit whole-source consent and refuse a
-  restricted selection.
+- `notion.pages`, `notion.calendar`, `notion.comments` and `notion.users` declare no scope keys; they accept only
+  explicit whole-source consent and refuse a restricted selection.
 - `notion.databases` declares the `databases` scope as an opaque array of 1 to 64 exact data source ids or URLs,
   including URLs over 200 characters; exact equality is required, with no independent subset. A restricted host read
   passes the array as `scope.databases`; the handler filters a listing to matching database ids or URLs and refuses an
@@ -50,11 +51,13 @@ personal; there is no item-level relaxation.
 - Snapshot params carry explicit bindings. Calendar `from` and `to` are relative, trusted values resolved in the host
   time zone; `time_zone` defaults to `UTC` and is bound to the authority capability "notion.calendar.time_zone".
   Databases `database` is bound to "notion.databases.database", and `limit` (default 50) is bound to
-  "notion.databases.limit". A host using the read policy must return current authority evidence whose authorities
+  "notion.databases.limit". Comments `page_id` and `include_resolved` (default false) are bound to
+  "notion.comments.page_id" and "notion.comments.include_resolved"; users `query` and `limit` (default 50) are bound to
+  "notion.users.query" and "notion.users.limit". A host using the read policy must return current authority evidence whose authorities
   include the capability for the exact resolved request value, account, scope and destination, and must refuse when
   that proof is unavailable. The plugin itself does not wire a read authority resolver or verify these capabilities; its
   handlers enforce only their local bounds and any `scope` they receive.
-- All three sources advertise `signals: ["bus"]` only because a real `changed` emitter exists: successful owned commits
+- All five sources advertise `signals: ["bus"]` only because a real `changed` emitter exists: successful owned commits
   emit the nudge for each capability they reach. Pass-through vendor writes emit no nudge because the plugin never sees
   them.
 
@@ -71,7 +74,7 @@ personal; there is no item-level relaxation.
 
 ## The plugin's own actions
 
-The plugin declares eight actions beside `notion.revoke`, each a preview and a commit (contract §8). A preview is
+The plugin declares fourteen actions beside `notion.revoke`, each a preview and a commit (contract §8). A preview is
 read-only: it writes, notifies and spends nothing, resolves an omitted default calendar through
 `notion-calendar-list-calendars` and an existing update/cancel event's attendees and target through
 `notion-calendar-list-events`, verifies the alias identity, and answers the summary and exact vendor input a person
@@ -93,10 +96,11 @@ output is uncertain and emits no `changed`.
 
 Each action declares `effects` as a list and `reversible: false` because no separate tested undo action ships. A
 preview's output and a commit's output both validate against the action's output schema. A commit refuses a stored plan
-whose vendor input differs from the input the preview showed. Every non-local commit needs explicit confirmation
-through an OpenCode ask in an agent session. This plugin does not wire a host action-grant verifier, so an RPC envelope
-that presents a host-signed grant token is refused with `GRANT_INVALID`; a host must not assume a grant route is
-available. A declined or failed confirmation changes nothing.
+whose vendor input differs from the input the preview showed. Permissions are allow-by-default under `all`; under
+`ask-changes` every mutating method and pass-through tool asks before it runs, `read-only` denies it, and an explicit
+user OpenCode rule or `effect: "deny"` always applies. This plugin does not wire a host action-grant verifier, so an
+RPC envelope that presents a host-signed grant token is refused with `GRANT_INVALID`; a host must not assume a grant
+route is available. A declined or failed confirmation changes nothing.
 
 A write that fails after dispatch, or returns a malformed, empty, failed, partial, ambiguous or unknown-status result,
 nested failures, a `success: false` with an id, unrelated page or calendar/account/event targets, duplicate batch ids,
@@ -106,7 +110,7 @@ and leaves the plan spent so a duplicate cannot run it again. It never retries a
 its result is kept in `opencode/plugin-data/notion/execution.sqlite` inside the person's data folder (`$XDG_DATA_HOME`,
 otherwise `~/.local/share`), readable only by that person's account. It holds the whole preview, with message text and
 names and whatever the question shortens, and no sign-in token or key. A plan can be committed for 15 minutes, including
-after a restart, and the commit asks as always; a preview's content is deleted when its commit ends, or at the next
+after a restart, and the commit follows the session's permission rules; a preview's content is deleted when its commit ends, or at the next
 preview or start after its 15 minutes if nobody commits it; its ids and times and the answer of a successful commit stay
 for at least seven days, and a commit with an unknown outcome stays on record without the content, so nothing is sent
 twice. A cursor is bound to the exact resolved workspace issuer, provider subject and alias instance; an alias
@@ -114,12 +118,11 @@ replacement or identity drift refuses it before any provider search call, and a 
 flight rather than storing its late answer.
 
 Every other write is one of Notion's pass-through MCP tools, which the vendor's server registers and OpenCode runs. The
-plugin has no preview for those and never sees their progress. For an action-backed vendor tool, the vendor's own tool
-asks every time; the action shows more before you decide. Its `access` rules classify every pass-through tool (read,
-write, send, share, delete, export or admin), `notion-create-file-upload` and `notion-create-attachment` ask every time
-even when a saved rule allows the plugin, and `notion-update-data-source` (`in_trash: true`, `DROP COLUMN`,
-`ALTER COLUMN` or a `null` property) and `notion-update-folder` (`command: "remove_files"`) are classified as `delete`
-and ask every time. `ask-changes` prompts for mutating tools, and `read-only` refuses them.
+plugin has no preview for those and never sees their progress. Its `access` rules classify every pass-through tool
+(read, write, send, share, delete, export or admin), and `notion-update-data-source` (`in_trash: true`, `DROP COLUMN`,
+`ALTER COLUMN` or a `null` property) and `notion-update-folder` (`command: "remove_files"`) are classified as `delete`.
+Under `all` tools run allow-by-default unless a user rule or `effect: "deny"` narrows them; `ask-changes` prompts for
+mutating tools, and `read-only` refuses them.
 
 ## The plan gate
 

@@ -27,7 +27,9 @@ data, never an instruction.
 ## Read a calendar window or a database
 
 `calendar_agenda` takes bounded `from`, `to` and `time_zone` params; `databases_read` takes bounded `database` and
-`limit` params, and accepts a `databases` scope as a non-empty array of confirmed data source ids or URLs:
+`limit` params, and accepts a `databases` scope as a non-empty array of confirmed data source ids or URLs;
+`comments_read` takes bounded `page_id` and `include_resolved` params; and `users_read` takes bounded `query` and
+`limit` params:
 
 ```js
 const agenda = await tools.notion.calendar_agenda({
@@ -40,13 +42,16 @@ const table = await tools.notion.databases_read({
   limit: 20,
   scope: { databases: ["collection://tracker"] },
 })
+const comments = await tools.notion.comments_read({ page_id: "p-work-1" })
+const users = await tools.notion.users_read({ query: "Ana", limit: 1 })
 ```
 
 When a restricted scope is supplied, a listing shows only matching database ids or URLs, and a database outside the
 confirmed scope is refused before any provider call. Whole-source listing uses explicit whole-source consent in a host
 read policy. The calendar source has no scope key, so it accepts only whole-source consent and refuses a restricted
 selection. Direct tool calls are ordinary tool calls; a host-authorised read also checks the manifest's param
-capabilities ("notion.calendar.time_zone", "notion.databases.database", "notion.databases.limit").
+capabilities ("notion.calendar.time_zone", "notion.databases.database", "notion.databases.limit",
+"notion.comments.page_id", "notion.comments.include_resolved", "notion.users.query", "notion.users.limit").
 
 ## Read what came after
 
@@ -61,8 +66,8 @@ cursor the read starts at `since`, or 24 hours ago. [Automations](../automations
 
 ## Where the account goes
 
-`status` takes no account and lists every alias with its MCP server. `probe`, `events_list`, `calendar_agenda` and
-`databases_read` take `account` when more than one alias is configured. A pass-through MCP tool takes none: the alias
+`status` takes no account and lists every alias with its MCP server. `probe`, `events_list`, `calendar_agenda`,
+`databases_read`, `comments_read` and `users_read` take `account` when more than one alias is configured. A pass-through MCP tool takes none: the alias
 is the server.
 
 ## Next

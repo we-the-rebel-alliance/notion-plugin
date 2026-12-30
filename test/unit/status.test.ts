@@ -265,7 +265,7 @@ describe("status", () => {
       ]
       const status = createStatus({
         manifest,
-        version: "0.0.13",
+        version: "0.0.14",
         hostVersion: HOST_VERSION,
         aliases: ["work", "personal"],
         problems: [],

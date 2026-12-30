@@ -3,21 +3,23 @@ import type { JsonSchema } from "@we-the-rebel-alliance/plugin-contract/manifest
 import { RegisterError, refusal, type MethodCall, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import type { Identity, NotionReader } from "../provider/notion.ts"
 import { SOURCE as CALENDAR } from "./calendar.ts"
+import { SOURCE as COMMENTS } from "./comments.ts"
 import { SOURCE as DATABASES } from "./databases.ts"
 import { SOURCE as PAGES } from "./events.ts"
+import { SOURCE as USERS } from "./users.ts"
 
 /** Every source this plugin declares, in the manifest's order; a probe names one of them and answers it. */
-const SOURCES: readonly string[] = [PAGES, CALENDAR, DATABASES]
+const SOURCES: readonly string[] = [PAGES, CALENDAR, DATABASES, COMMENTS, USERS]
 
 const PROBE_DESCRIPTION =
   "For a consumer binding one of Notion's sources, not for answering questions: read the signed-in owner and workspace for one alias from one notion-get-self call and no content. " +
-  "Inputs: source (pages, calendar or databases; default pages), account when several aliases are set."
+  "Inputs: source (pages, calendar, databases, comments or users; default pages), account when several aliases are set."
 
 const PROBE_INPUT = {
   type: "object",
   additionalProperties: false,
   properties: {
-    source: { type: "string", enum: [...SOURCES], description: "The source to probe: pages, calendar or databases." },
+    source: { type: "string", enum: [...SOURCES], description: "The source to probe: pages, calendar, databases, comments or users." },
   },
 } as const satisfies JsonSchema
 

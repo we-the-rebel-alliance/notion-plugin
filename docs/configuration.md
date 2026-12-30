@@ -33,7 +33,7 @@ untested. Only a missing host function refuses, naming it. `allowUntestedHost` i
 
 ## Snapshot params and scope
 
-Both snapshots publish bounded read-time inputs, bindings and defaults in the manifest. In a host-authorised read the
+All four snapshots publish bounded read-time inputs, bindings and defaults in the manifest. In a host-authorised read the
 host policy resolves relative values and checks the binding before the handler runs; direct tool calls receive the
 resolved values and the handlers enforce the local limits below. A host using the read policy must supply current
 authority evidence and check the named capability for the exact resolved value, selected account, scope and
@@ -53,6 +53,12 @@ host read grant or capability.
   provider call; an empty, malformed or unknown scope is refused. Whole-source listing uses explicit whole-source
   consent, `{ "kind": "whole" }`; omitting a request selection inherits the grant and never turns a restricted grant
   into a whole read.
+- `notion.comments`: `page_id` is the page id or URL of at most 2048 characters with the authority capability
+  "notion.comments.page_id"; `include_resolved` is a boolean with published default `false` and the authority capability
+  "notion.comments.include_resolved". The source has no scope key and accepts only whole-source consent.
+- `notion.users`: `query` is optional text of at most 200 characters with the authority capability "notion.users.query";
+  `limit` is an integer from 1 to 100 with published default 50 and the authority capability "notion.users.limit". The
+  source has no scope key and accepts only whole-source consent.
 - `notion.pages`: an events feed with no scope keys; it accepts only whole-source consent and refuses a restricted
   selection.
 
