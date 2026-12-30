@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-Fixes go into the newest release. Older releases are not patched. The plugin targets OpenCode `2.6.7` (`tested` stays
-empty until binary qualification). Another OpenCode version is not refused: the plugin starts and `status` reports it
+Fixes go into the newest release. Older releases are not patched. The plugin targets OpenCode `2.6.7` with `tested` empty. Another OpenCode version is not refused: the plugin starts and `status` reports it
 as untested. Only a missing host function refuses, naming it. `allowUntestedHost` is accepted and has no effect.
 
 ## Reporting a vulnerability

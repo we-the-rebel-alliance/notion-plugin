@@ -1,6 +1,6 @@
 ---
 name: notion-write
-description: "Load before a Notion change: create or edit a page, database or view, comment, suggested edit, file, calendar event, move, duplicate, restore or delete. Plan typed actions before commit; pass-through writes follow the session ask. Not for other document, calendar, chat or issue services."
+description: "Load before a Notion change: create or edit a page, database or view, comment, suggested edit, file, calendar event, move, duplicate, restore or delete. Plan typed actions before commit; pass-through writes follow the access level. Not for other document, calendar, chat or issue services."
 ---
 # Changes in Notion
 
@@ -52,8 +52,8 @@ action-grant verifier. A declined call changes nothing: say so and offer a draft
 | `notion.calendar-update` | `plan_calendar_update`, `commit_calendar_update` | notify |
 | `notion.calendar-cancel` | `plan_calendar_cancel`, `commit_calendar_cancel` | irreversible |
 
-`notion.revoke` is the local sign-in action pair `plan_revoke` then `revoke`; it reads no Notion content and affects
-one alias. All actions declare `reversible: false`; do not promise an undo the plugin does not ship. A `planId` is single use and
+The fifteenth action is `notion.revoke`, the local sign-in pair `plan_revoke` then `revoke`; it reads no Notion
+content and affects one alias. All actions declare `reversible: false`; do not promise an undo the plugin does not ship. A `planId` is single use and
 bound to the account, the verified alias instance/workspace/user and the reviewed vendor input. Preview and commit
 recheck the alias instance and identity around async lookups, including after calendar revalidation before dispatch.
 Never commit one twice, and never carry one to another account: it is refused. If the alias changes, or a resolved

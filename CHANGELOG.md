@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.0.15] - 2026-12-30
+
+- Moves `## Capabilities` and `## Errors` directly between `## Documentation` and `## Development` so the README
+  follows the canonical ten-section order, and updates install and release references to `v0.0.15`.
+- Pins `reusable-plugin-ci.yml` to `b05dc2ef3d171ecce412b4bae157f82f879744ac` while keeping
+  `reusable-plugin-release.yml@676c58ee37ae4d3661ffca68150f37bfe84adabc`.
+- Completes the skills for all five sources and all fifteen actions with allow-by-default `v0.8.3` wording, removes
+  stale beta copy, refreshes the conformance fixture and rebuilds `dist/index.js`.
+
 ## [0.0.14] - 2026-12-30
 
 - Updates `@we-the-rebel-alliance/plugin-contract` to `v0.8.3` (`cccf84a31421717b335bde9f7d06bf86e5a863ec`) and rebuilds the bundle.

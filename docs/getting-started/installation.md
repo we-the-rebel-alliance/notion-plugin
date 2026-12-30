@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- OpenCode `2.6.7` is the supported target (`tested` is empty pending binary qualification). Another OpenCode version is
+- OpenCode `2.6.7` is the supported target with `tested` empty. Another OpenCode version is
   not refused: the plugin starts and `status` reports it as untested. Only a missing host function refuses, naming it.
   `allowUntestedHost` is accepted and has no effect.
 - A Notion account with access to the pages you ask about.
@@ -11,17 +11,17 @@
 
 ## Install
 
-`v0.0.14` targets OpenCode 2.6.7. Install it with:
+`v0.0.15` targets OpenCode 2.6.7. Install it with:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.14
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.15
 ```
 
 Start a new OpenCode session after the install. In `opencode.json`, the same entry is:
 
 ```json
 {
-  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.14"]
+  "plugins": ["github:we-the-rebel-alliance/notion-plugin#v0.0.15"]
 }
 ```
 
@@ -31,7 +31,7 @@ Set options with the object form:
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.14",
+      "package": "github:we-the-rebel-alliance/notion-plugin#v0.0.15",
       "options": { "access": "ask-changes", "accounts": { "work": {}, "personal": {} } }
     }
   ]

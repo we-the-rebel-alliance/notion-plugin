@@ -67,8 +67,8 @@ OpenCode, and for teams whose agents read and change their workspace.
   Notion client of its own either; Notion's MCP server owns its tools, scope and sign-in.
 - **Publishes:** GitHub releases tagged `v<version>`, with the packed tarball
   `we-the-rebel-alliance-notion-plugin-<version>.tgz` (the committed `dist/index.js`, its capability manifest at wire
-  version 2 and OpenCode `2.6.7` as the supported beta target with `tested` empty pending release qualification, other
-  versions starting with untested status and refusing only when a required API is missing), the
+  version 2 and OpenCode `2.6.7` as the supported host with `tested` empty, other versions
+  starting with untested status and refusing only when a required API is missing), the
   `conformance.json` report from `plugin-kit check --json` and `SHA256SUMS` for both. No npm package is published.
 - **Consumes:** `@we-the-rebel-alliance/plugin-contract` `v0.8.3`, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`; OpenCode's plugin API `2.6.7`;
   and Notion's MCP server at `https://mcp.notion.com/mcp`, with the OAuth scope `default`, which the vendor serves
@@ -99,8 +99,8 @@ Show only the scopes the current connection requests, then the scopes the provid
   [Security](docs/security.md)).
 - **Untrusted by default.** Every page and probe answer carries `trust: "untrusted"`, and Notion's text never becomes an
   instruction or a status line.
-- **One supported beta host.** OpenCode `2.6.7` is the supported beta target with `tested` empty pending release
-  qualification; other versions start and report that version as untested, refusing only when a required API is missing.
+- **One supported host.** OpenCode `2.6.7` is the supported host with `tested` empty; other versions start and
+  report that version as untested, refusing only when a required API is missing.
 - **Bounded reads.** The calendar snapshot publishes trusted relative `from` and `to` params and an authority-bound
   `time_zone` param (default `UTC`); the databases snapshot publishes `database` and `limit` params bound to host
   capabilities, an opaque `databases` scope array of exact data source ids or URLs (including URLs over 200
@@ -116,10 +116,10 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 OpenCode `2.6.7` and a Notion account.
 
-Install `v0.0.14`:
+Install `v0.0.15`:
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.14
+opencode plugin add github:we-the-rebel-alliance/notion-plugin#v0.0.15
 ```
 
 Start a new session, open `/mcps`, choose `notion` (or `notion-<alias>`) and sign in, or run `opencode mcp auth notion`. In an app that has no `/mcps`, open its list of MCP servers in the settings and sign in there. Then ask the agent to call the plugin's `status` tool. It
@@ -136,32 +136,6 @@ The site is at **https://we-the-rebel-alliance.github.io/notion-plugin/**.
 | Guides | [Access levels](docs/guides/access.md), [Troubleshooting](docs/guides/troubleshooting.md) |
 | Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Automations](docs/automations.md), [Security](docs/security.md) |
 | Development | [Architecture](docs/architecture.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
-
-## Development
-
-Node 24, and Python 3 for the docs site.
-
-```sh
-npm ci --ignore-scripts
-npm run check
-
-python3 -m venv .cache/docs-venv
-.cache/docs-venv/bin/pip install -r docs/requirements.txt
-.cache/docs-venv/bin/mkdocs build --strict
-```
-
-`npm run check` runs what CI runs: lint, typecheck, the bundle, the tests, the pack check, `plugin-kit check` and
-`plugin-kit docs --check`. `.cache` is outside the tree `plugin-kit check` scans, and Git ignores it.
-[CONTRIBUTING.md](CONTRIBUTING.md) has the layout and the rules.
-
-## Release
-
-`v0.0.14` targets OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
-`release.yml`. The release steps are in [Release](docs/development/release.md).
-
-## Licence
-
-MIT. See [LICENSE](LICENSE).
 
 ## Capabilities
 
@@ -357,3 +331,29 @@ The contract's codes, generated from the contract.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
+
+## Development
+
+Node 24, and Python 3 for the docs site.
+
+```sh
+npm ci --ignore-scripts
+npm run check
+
+python3 -m venv .cache/docs-venv
+.cache/docs-venv/bin/pip install -r docs/requirements.txt
+.cache/docs-venv/bin/mkdocs build --strict
+```
+
+`npm run check` runs what CI runs: lint, typecheck, the bundle, the tests, the pack check, `plugin-kit check` and
+`plugin-kit docs --check`. `.cache` is outside the tree `plugin-kit check` scans, and Git ignores it.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the layout and the rules.
+
+## Release
+
+`v0.0.15` targets OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`release.yml`. The release steps are in [Release](docs/development/release.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

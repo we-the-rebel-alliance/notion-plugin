@@ -226,7 +226,7 @@ options order, omitting signed-out aliases.
 `notion.revoke` (`effects: ["local"]`) pairs `plan_revoke` and `revoke` to clear cached identity and reset one alias's MCP
 connection to `needs_auth` without affecting other aliases. The fourteen typed actions each declare `effects`, `reversible: false`,
 form titles for every input field, an effect-free preview and a `trust: "untrusted"` commit wrapper. Notion's own writes
-remain `mcp:` rows in Methods with their class and effect, owned by Notion's MCP server and OpenCode's access rules.
+remain `mcp:` rows in Methods with their class, owned by Notion's MCP server and OpenCode's access rules.
 
 ### Action event bindings
 
