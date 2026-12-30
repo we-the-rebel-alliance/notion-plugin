@@ -36,6 +36,6 @@ setting.
 ## Release
 
 `.github/workflows/release.yml` calls the organisation's reusable plugin release on a `v*` tag, pinned to the reviewed
-commit `df619fa03ec7fcd69cf0c415170edc204c6418b9`. It checks that the tag is on `master` and names the version in
+commit `676c58ee37ae4d3661ffca68150f37bfe84adabc`. It checks that the tag is on `master` and names the version in
 `package.json`, builds the release files from the committed `dist/`, checks them against bare-filename `SHA256SUMS` and
 publishes a non-draft GitHub release. [Release](release.md) has the steps.

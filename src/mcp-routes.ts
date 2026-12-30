@@ -2,8 +2,8 @@
  * Routes for the raw Notion write tools that duplicate declared actions.
  *
  * Each raw tool name maps to its declared action id. The shared allowance resolves that id to the action's preview and
- * commit through the manifest, so a direct raw write asks every time, while a commit dispatches only its own fresh
- * inner call id.
+ * commit through the manifest, so a commit dispatches only its own fresh inner call id and direct raw calls follow the
+ * same access rules as every other vendor tool.
  */
 import type { McpActionRouteInput, McpCallClassification } from "@we-the-rebel-alliance/plugin-contract/register"
 import { ACTIONS } from "./actions.ts"
@@ -13,9 +13,9 @@ export const RAW_WRITE_ROUTES: Readonly<Record<string, McpActionRouteInput>> = O
   ACTIONS.map((action) => [action.tool, action.id]),
 )
 
-const DELETE_CALL: McpCallClassification = { class: "delete", forced: true }
-const FORCED_WRITE_CALL: McpCallClassification = { class: "write", forced: true }
-const FORCED_WRITE_TOOLS: ReadonlySet<string> = new Set([
+const DELETE_CALL: McpCallClassification = { class: "delete" }
+const UPLOAD_WRITE_CALL: McpCallClassification = { class: "write" }
+const UPLOAD_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "notion-create-file-upload",
   "notion-create-attachment",
 ])
@@ -36,11 +36,11 @@ function dropsProperty(properties: unknown): boolean {
 
 /**
  * Per-call classification for Notion write tools that upload or attach external content or can also delete data:
- * `notion-create-file-upload` and `notion-create-attachment` ask every time, and trashing a data source, dropping or
- * altering a column, removing a property, or removing files from a folder ask as `delete`.
+ * `notion-create-file-upload` and `notion-create-attachment` stay `write`, while trashing a data source, dropping or
+ * altering a column, removing a property, or removing files from a folder classify as `delete`.
  */
 export function classifyNotionMcpCall(toolName: string, input: unknown): McpCallClassification | undefined {
-  if (FORCED_WRITE_TOOLS.has(toolName)) return FORCED_WRITE_CALL
+  if (UPLOAD_WRITE_TOOLS.has(toolName)) return UPLOAD_WRITE_CALL
   if (!isPlain(input)) return undefined
   if (toolName === "notion-update-data-source") {
     if ((input["in_trash"] !== undefined && input["in_trash"] !== false) || hasDestructiveSql(input["statements"]) || dropsProperty(input["properties"])) {

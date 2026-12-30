@@ -26,8 +26,8 @@ MCP server URL, or remove it, then restart OpenCode. Reads for that alias are re
 
 ## `ACCOUNT_REQUIRED` or `ACCOUNT_UNKNOWN`
 
-Pass `account: "work"` (or another alias) on `probe`, `events_list`, `calendar_agenda` or `databases_read`; `/notion`
-lists the aliases and each server. A pass-through MCP tool takes no `account`: use the alias's server (`notion-work`).
+Pass `account: "work"` (or another alias) on `probe`, `events_list`, `calendar_agenda`, `databases_read`,
+`comments_read` or `users_read`; `/notion` lists the aliases and each server. A pass-through MCP tool takes no `account`: use the alias's server (`notion-work`).
 
 ## `CURSOR_INVALID`
 

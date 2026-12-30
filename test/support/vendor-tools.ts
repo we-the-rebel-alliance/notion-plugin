@@ -83,7 +83,7 @@ export const VENDOR_TOOLS = [
   "notion-wait-session",
 ] as const
 
-/** The vendor reads that ask even at access all, from the baseline sensitive-read classification. */
+/** The vendor reads whose results are most sensitive, classified individually like every other tool. */
 export const SENSITIVE_READS = [
   "notion-calendar-list-contacts",
   "notion-calendar-list-coworkers-events",

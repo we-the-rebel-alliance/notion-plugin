@@ -155,6 +155,8 @@ describe("probe", () => {
       revoke,
       calendar_agenda: { description: "calendar_agenda", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
       databases_read: { description: "databases_read", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
+      comments_read: { description: "comments_read", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
+      users_read: { description: "users_read", input: { type: "object", additionalProperties: true }, output: { type: "object", additionalProperties: true }, run: async () => ({}) },
       ...actionHandlers(
         createProvider({ tool: createFakeTools({ workspaces: WORKSPACES }).tool, mcp: createFakeTools({ workspaces: WORKSPACES }).mcp, owned: () => true }),
         identities(),

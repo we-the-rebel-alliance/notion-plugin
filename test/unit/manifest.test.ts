@@ -28,12 +28,12 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
 }
 
 describe("the capabilities manifest", () => {
-  test("ships at 0.0.13, stays private and runs every write through Notion's own server", () => {
-    expect(pkg.version).toBe("0.0.13")
+  test("ships at 0.0.14, stays private and runs every write through Notion's own server", () => {
+    expect(pkg.version).toBe("0.0.14")
     expect(pkg.private).toBe(true)
     expect(pkg.publishConfig).toBeUndefined()
 
-    // Eight typed actions beside the local revoke, each a preview and a commit that calls one vendor tool. Notion's
+    // Fourteen typed actions beside the local revoke, each a preview and a commit that calls one vendor tool. Notion's
     // own server still runs the call, so the plugin holds no credential and speaks no HTTP.
     const ACTION_IDS = [
       "notion.revoke",
@@ -41,7 +41,13 @@ describe("the capabilities manifest", () => {
       "notion.page-create",
       "notion.page-update",
       "notion.page-delete",
+      "notion.page-move",
+      "notion.page-duplicate",
+      "notion.page-restore",
       "notion.meeting-note-create",
+      "notion.database-create",
+      "notion.database-update",
+      "notion.view-create",
       "notion.calendar-create",
       "notion.calendar-update",
       "notion.calendar-cancel",
@@ -56,13 +62,19 @@ describe("the capabilities manifest", () => {
 
     // Every commit declares its identity recheck, any calendar revalidation read, and its one vendor write tool.
     const ownWrites = Object.entries(manifest.methods).filter(([name, method]) => !name.startsWith("mcp:") && method.class !== "read")
-    expect(ownWrites.map(([name]) => name).sort()).toEqual(["accounts_add", "accounts_remove", "commit_calendar_cancel", "commit_calendar_create", "commit_calendar_update", "commit_comment", "commit_meeting_note_create", "commit_page_create", "commit_page_delete", "commit_page_update", "revoke"])
+    expect(ownWrites.map(([name]) => name).sort()).toEqual(["accounts_add", "accounts_remove", "commit_calendar_cancel", "commit_calendar_create", "commit_calendar_update", "commit_comment", "commit_database_create", "commit_database_update", "commit_meeting_note_create", "commit_page_create", "commit_page_delete", "commit_page_duplicate", "commit_page_move", "commit_page_restore", "commit_page_update", "commit_view_create", "revoke"])
     const expectedCommitOperations: Readonly<Record<string, readonly string[]>> = {
       commit_comment: ["notion-get-self", "notion-create-comment"],
       commit_page_create: ["notion-get-self", "notion-create-pages"],
       commit_page_update: ["notion-get-self", "notion-update-page"],
       commit_page_delete: ["notion-get-self", "notion-delete-pages"],
+      commit_page_move: ["notion-get-self", "notion-move-pages"],
+      commit_page_duplicate: ["notion-get-self", "notion-duplicate-page"],
+      commit_page_restore: ["notion-get-self", "notion-restore-pages"],
       commit_meeting_note_create: ["notion-get-self", "notion-create-meeting-note"],
+      commit_database_create: ["notion-get-self", "notion-create-database"],
+      commit_database_update: ["notion-get-self", "notion-update-data-source"],
+      commit_view_create: ["notion-get-self", "notion-create-view"],
       commit_calendar_create: ["notion-get-self", "notion-calendar-list-calendars", "notion-calendar-create-events"],
       commit_calendar_update: ["notion-get-self", "notion-calendar-list-events", "notion-calendar-update-events"],
       commit_calendar_cancel: ["notion-get-self", "notion-calendar-list-events", "notion-calendar-cancel-events"],
@@ -75,6 +87,9 @@ describe("the capabilities manifest", () => {
     expect(manifest.methods["plan_calendar_create"]?.operations).toEqual(["notion-get-self", "notion-calendar-list-calendars"])
     expect(manifest.methods["plan_calendar_update"]?.operations).toEqual(["notion-get-self", "notion-calendar-list-events"])
     expect(manifest.methods["plan_calendar_cancel"]?.operations).toEqual(["notion-get-self", "notion-calendar-list-events"])
+    for (const name of ["plan_page_move", "plan_page_duplicate", "plan_page_restore", "plan_database_create", "plan_database_update", "plan_view_create"]) {
+      expect(manifest.methods[name]?.operations, name).toEqual(["notion-get-self"])
+    }
   })
 
   test("validates, with the settled summary and host range", () => {
@@ -97,20 +112,20 @@ describe("the capabilities manifest", () => {
     })
   })
 
-  test("classifies the 79 pass-through tools and the 26 own methods", () => {
-    expect(Object.keys(manifest.methods)).toHaveLength(105)
+  test("classifies the 79 pass-through tools and the 40 own methods", () => {
+    expect(Object.keys(manifest.methods)).toHaveLength(119)
     expect(Object.keys(manifest.methods).filter((method) => method.startsWith("mcp:"))).toHaveLength(79)
-    expect(classCount("read")).toBe(53)
-    expect(classCount("write")).toBe(23)
+    expect(classCount("read")).toBe(61)
+    expect(classCount("write")).toBe(28)
     expect(classCount("send")).toBe(10)
-    expect(classCount("share")).toBe(1)
+    expect(classCount("share")).toBe(2)
     expect(classCount("delete")).toBe(7)
     expect(classCount("export")).toBe(3)
     expect(classCount("admin")).toBe(8)
     expect(manifest.methods["mcp:notion-move-pages"]).toMatchObject({ class: "share", accounts: "none" })
     expect(manifest.methods["mcp:notion-restore-version"]).toMatchObject({ class: "delete" })
     expect(manifest.methods["mcp:notion-calendar-cancel-events"]).toMatchObject({ class: "delete" })
-    expect(manifest.methods["mcp:notion-connector-search"]).toMatchObject({ class: "read", effect: "ask" })
+    expect(manifest.methods["mcp:notion-connector-search"]).toMatchObject({ class: "read" })
     expect(manifest.methods["mcp:notion-ai-search"]).toMatchObject({ class: "read" })
     expect(manifest.methods["mcp:notion-ai-search"]?.effect).toBeUndefined()
     expect(Object.entries(manifest.methods).filter(([, method]) => method.accounts === "optional").map(([name]) => name)).toEqual([
@@ -121,54 +136,14 @@ describe("the capabilities manifest", () => {
       ...manifest.actions.filter((action) => action.id !== "notion.revoke").flatMap((action) => [action.preview, action.commit]),
       "calendar_agenda",
       "databases_read",
+      "comments_read",
+      "users_read",
     ])
-    expect(Object.entries(manifest.methods).filter(([, method]) => method.effect === "ask").map(([name]) => name).sort()).toEqual([
-      "accounts_add",
-      "accounts_remove",
-      "commit_calendar_cancel",
-      "commit_calendar_create",
-      "commit_calendar_update",
-      "commit_comment",
-      "commit_page_create",
-      "commit_page_delete",
-      "mcp:notion-calendar-cancel-events",
-      "mcp:notion-calendar-create-events",
-      "mcp:notion-calendar-list-contacts",
-      "mcp:notion-calendar-list-coworkers-events",
-      "mcp:notion-calendar-update-events",
-      "mcp:notion-complete-mcp-setup",
-      "mcp:notion-connector-search",
-      "mcp:notion-convert-page-to-skill",
-      "mcp:notion-create-comment",
-      "mcp:notion-create-suggested-edit",
-      "mcp:notion-delete-comment",
-      "mcp:notion-delete-databases",
-      "mcp:notion-delete-pages",
-      "mcp:notion-download-attachment",
-      "mcp:notion-download-skill",
-      "mcp:notion-get-file-download-urls",
-      "mcp:notion-get-users",
-      "mcp:notion-list-private-pages",
-      "mcp:notion-list-session-events",
-      "mcp:notion-memory-search",
-      "mcp:notion-move-pages",
-      "mcp:notion-query-sessions",
-      "mcp:notion-read-session-event",
-      "mcp:notion-restore-version",
-      "mcp:notion-search-sessions",
-      "mcp:notion-send-message-to-session",
-      "mcp:notion-set-comment-reaction",
-      "mcp:notion-spawn-session",
-      "mcp:notion-stop-session",
-      "mcp:notion-update-comment",
-      "mcp:notion-update-skill-settings",
-      "mcp:notion-upload-skill",
-      "revoke",
-    ])
+    expect(Object.entries(manifest.methods).filter(([, method]) => method.effect === "ask").map(([name]) => name).sort()).toEqual([])
   })
 
-  test("declares one events source, the calendar and databases snapshots, and the two bus events", () => {
-    expect(manifest.sources.map((source) => source.id)).toEqual(["notion.pages", "notion.calendar", "notion.databases"])
+  test("declares one events source, four snapshots, and the two bus events", () => {
+    expect(manifest.sources.map((source) => source.id)).toEqual(["notion.pages", "notion.calendar", "notion.databases", "notion.comments", "notion.users"])
     const [pages, calendar, databases] = manifest.sources
     expect(pages).toEqual({
       id: "notion.pages",
@@ -289,6 +264,43 @@ describe("the capabilities manifest", () => {
     expect(sourceCategoryOf(calendar!)).toBe("calendar")
     expect(sourceCategoryOf(databases!)).toBe("document")
 
+    const [comments, users] = [manifest.sources[3], manifest.sources[4]]
+    expect(comments).toMatchObject({
+      id: "notion.comments",
+      kind: "snapshot",
+      category: "document",
+      output: "table",
+      method: "comments_read",
+      input: { source: "comments" },
+      operations: ["notion-get-comments"],
+      signals: ["bus"],
+      private: true,
+      cost: { class: "free" },
+      maxBytes: 65536,
+    })
+    expect(comments?.params).toMatchObject({
+      page_id: { type: "string", minLength: 1, maxLength: 2048, pattern: "\\S", binding: { kind: "authority", capability: "notion.comments.page_id" } },
+      include_resolved: { type: "boolean", default: false, binding: { kind: "authority", capability: "notion.comments.include_resolved" } },
+    })
+    expect(users).toMatchObject({
+      id: "notion.users",
+      kind: "snapshot",
+      category: "document",
+      output: "table",
+      method: "users_read",
+      input: { source: "users" },
+      operations: ["notion-get-users"],
+      signals: ["bus"],
+      private: true,
+      cost: { class: "free" },
+      maxBytes: 65536,
+    })
+    expect(users?.params).toMatchObject({
+      query: { type: "string", minLength: 1, maxLength: 200, binding: { kind: "authority", capability: "notion.users.query" } },
+      limit: { type: "integer", minimum: 1, maximum: 100, default: 50, binding: { kind: "authority", capability: "notion.users.limit" } },
+    })
+    expect(sourceCategoryOf(comments!)).toBe("document")
+    expect(sourceCategoryOf(users!)).toBe("document")
     expect(manifest.events).toEqual({ changed: {}, account: {} })
   })
 

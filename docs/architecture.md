@@ -2,8 +2,8 @@
 
 The plugin is a thin layer over Notion's official MCP server. OpenCode owns the MCP transport, OAuth, credentials,
 permission asks and tool execution. The contract owns the manifest, accounts, access rules, doors, status and errors.
-The plugin owns what only it knows: the per-alias server names, three sources with their bounded params and scope, eight
-typed actions beside `revoke`, the provider reads and one status view.
+The plugin owns what only it knows: the per-alias server names, five sources with their bounded params and scope,
+fourteen typed actions beside `revoke`, the provider reads and one status view.
 
 ## Layers
 
@@ -16,10 +16,12 @@ typed actions beside `revoke`, the provider reads and one status view.
 | `src/provider/server.ts` | The one Notion MCP URL, the pinned OAuth scope and the remote server config |
 | `src/provider/notion.ts` | The provider client: alias → server → MCP tool, error mapping, `notion-get-self` identity and `notion-search` parsing |
 | `src/provider/identity.ts` | The per-alias identity cache |
-| `src/actions.ts` | The eight actions: one plan and one commit each, the one declaration `package.json` renders, preview and commit answer shapes, reviewed-input plan checks and write-uncertainty errors |
+| `src/actions.ts` | The fourteen actions: one plan and one commit each, the one declaration `package.json` renders, preview and commit answer shapes, reviewed-input plan checks and write-uncertainty errors |
 | `src/handlers/events.ts` | `events_list`: the search walk, last-edit ordering, the plan gate, gaps, the URL filter and the cursor |
 | `src/handlers/calendar.ts` | `calendar_agenda`: one bounded window of the account's calendars as the contract's `agenda` |
 | `src/handlers/databases.ts` | `databases_read`: the account's databases or one database's rows as the contract's `table`, with the `databases` scope enforced before provider calls |
+| `src/handlers/comments.ts` | `comments_read`: one page's comments as the contract's `table`, with `page_id` and `include_resolved` params |
+| `src/handlers/users.ts` | `users_read`: the workspace's members and bots as the contract's `table`, with `query` and `limit` params |
 | `src/handlers/probe.ts` | `probe`: one identity read per alias, no content, answering the source it was asked about |
 | `src/handlers/accounts-list.ts` | `accounts_list`: signed-in aliases with their owner and workspace identities |
 | `src/handlers/revoke.ts` | `plan_revoke` and `revoke`: local sign-in revocation for one alias |
@@ -57,15 +59,16 @@ source's `urlHosts`, without query or fragment.
 
 ## Reads, scope and previews
 
-The manifest is contract wire version 2. Both snapshots declare `params` for the inputs they accept, with explicit
+The manifest is contract wire version 2. All four snapshots declare `params` for the inputs they accept, with explicit
 bindings and published defaults: the calendar's trusted relative `from` and `to` and its authority-bound `time_zone`
-(default `UTC`); and the databases' authority-bound `database` and `limit` (default 50). The databases source declares
-an opaque `databases` scope array of 1 to 64 exact data source ids or URLs, including longer URLs; exact equality is
-required. When a host passes a restricted selection as `scope.databases`, the handler filters a listing to matching
-database ids or URLs and refuses an out-of-scope `database` selector before any provider call. Whole-source listing
-requires explicit whole-source consent. A source with no scope descriptor (pages and calendar) accepts only whole-source
-consent and refuses a restricted selection. All three sources are personal, explicitly categorised and advertise
-`signals: ["bus"]`. The plugin production code does not verify a host read grant or authority capability; a host read
+(default `UTC`); the databases' authority-bound `database` and `limit` (default 50); the comments' authority-bound
+`page_id` and `include_resolved` (default false); and the users' authority-bound `query` and `limit` (default 50). The
+databases source declares an opaque `databases` scope array of 1 to 64 exact data source ids or URLs, including longer
+URLs; exact equality is required. When a host passes a restricted selection as `scope.databases`, the handler filters a
+listing to matching database ids or URLs and refuses an out-of-scope `database` selector before any provider call.
+Whole-source listing requires explicit whole-source consent. A source with no scope descriptor (pages, calendar,
+comments and users) accepts only whole-source consent and refuses a restricted selection. All five sources are personal,
+explicitly categorised and advertise `signals: ["bus"]`. The plugin production code does not verify a host read grant or authority capability; a host read
 policy must verify the named capabilities for the exact resolved request value, account, scope and destination, and
 refuse when proof is unavailable.
 

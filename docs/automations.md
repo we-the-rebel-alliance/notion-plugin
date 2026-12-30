@@ -45,12 +45,12 @@ return state
 
 ## Nudges from commits
 
-All three sources declare `signals: ["bus"]`. A successful owned commit emits `changed` for every capability it
+All five sources declare `signals: ["bus"]`. A successful owned commit emits `changed` for every capability it
 reaches: page and comment commits nudge `notion.pages` and, for page writes, `notion.databases`; meeting notes nudge
-both `notion.pages` and `notion.databases`; calendar commits nudge `notion.calendar`. Each nudge names the capability,
+both `notion.pages` and `notion.databases`; database, view and meeting-note commits nudge `notion.databases`; calendar
+commits nudge `notion.calendar`. Each nudge names the capability,
 the account alias and the commit reason, and carries no content. The account watcher emits `account` when an alias's MCP
 server state changes and clears that alias's identity cache.
 
 Notion's pass-through MCP tools are owned by the vendor's server and never pass through the plugin, so the plugin emits
-no `changed` nudge for them; pull reads remain the source of truth. The calendar and databases snapshots are read on
-demand and carry no cursor.
+no `changed` nudge for them; pull reads remain the source of truth. All four snapshots are read on demand and carry no cursor.

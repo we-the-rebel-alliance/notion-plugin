@@ -54,7 +54,7 @@ describe("the 79 pass-through vendor methods", () => {
     expect(checkManifest(caseCollision).ok).toBe(false)
   })
 
-  test("classifies every vendor method individually and keeps sensitive reads asking at every level", () => {
+  test("classifies every vendor method individually under allow-by-default permissions", () => {
     const counted = { read: 0, write: 0, send: 0, share: 0, delete: 0, export: 0, admin: 0 }
     for (const tool of VENDOR_TOOLS) {
       const method = manifest.methods[`mcp:${tool}`]!
@@ -62,27 +62,21 @@ describe("the 79 pass-through vendor methods", () => {
     }
     expect(counted).toEqual({ read: 38, write: 19, send: 7, share: 1, delete: 5, export: 3, admin: 6 })
 
-    const askClasses = new Set(["send", "share", "delete", "export", "admin"])
-    const sensitive = VENDOR_TOOLS.filter(
-      (tool) => manifest.methods[`mcp:${tool}`]?.class === "read" && manifest.methods[`mcp:${tool}`]?.effect === "ask",
-    )
-    expect([...sensitive].sort()).toEqual([...SENSITIVE_READS].sort())
+    expect(SENSITIVE_READS).toHaveLength(10)
     for (const tool of VENDOR_TOOLS) {
       const method = manifest.methods[`mcp:${tool}`]!
-      const expectsAsk =
-        askClasses.has(method.class) || (method.class === "read" && (SENSITIVE_READS as readonly string[]).includes(tool))
-      expect(method.effect, tool).toBe(expectsAsk ? "ask" : undefined)
+      expect(method.effect, tool).toBeUndefined()
       for (const level of ["all", "ask-changes", "read-only"] as const) {
         const expected = effectFor(method, level)
+        if (level === "all") expect(expected, tool).toBe("allow")
+        if (level === "ask-changes") expect(expected, tool).toBe(method.class === "read" ? "allow" : "ask")
+        if (level === "read-only") expect(expected, tool).toBe(method.class === "read" ? "allow" : "deny")
         const rules = rulesFor(manifest, level, ["work", "personal"])
         expect(evaluate(rules, toolAction("notion-work", tool), "*"), `${tool} work ${level}`).toBe(expected)
         expect(evaluate(rules, toolAction("notion-personal", tool), "*"), `${tool} personal ${level}`).toBe(expected)
         // A work-only rule set never allows the personal alias's action.
         const workOnly = rulesFor(manifest, level, ["work"])
         expect(evaluate(workOnly, toolAction("notion-personal", tool), "*"), `${tool} cross ${level}`).not.toBe("allow")
-      }
-      if ((SENSITIVE_READS as readonly string[]).includes(tool)) {
-        expect(effectFor(manifest.methods[`mcp:${tool}`]!, "all"), tool).toBe("ask")
       }
     }
   })
@@ -93,6 +87,7 @@ describe("the 79 pass-through vendor methods", () => {
     const readOnly = rulesFor(manifest, "read-only", ["work", "personal"])
     for (const tool of rawWrites) {
       const method = manifest.methods[`mcp:${tool}`]!
+      expect(effectFor(method, "all"), tool).toBe("allow")
       expect(effectFor(method, "read-only"), tool).toBe("deny")
       expect(effectFor(method, "ask-changes"), tool).toBe("ask")
       expect(evaluate(readOnly, toolAction("notion-work", tool), "*"), tool).toBe("deny")
@@ -146,7 +141,7 @@ describe("the 79 pass-through vendor methods", () => {
 })
 
 describe("input-based delete classification for Notion MCP write tools", () => {
-  test("classifies database trashing, DROP/ALTER COLUMN, null properties, and remove_files as delete and forced", () => {
+  test("classifies database trashing, DROP/ALTER COLUMN, null properties, and remove_files as delete", () => {
     const destructive: readonly [string, Record<string, unknown>][] = [
       ["notion-update-data-source", { data_source_id: "ds-1", in_trash: true }],
       ["notion-update-data-source", { data_source_id: "ds-1", in_trash: "true" }],
@@ -158,7 +153,7 @@ describe("input-based delete classification for Notion MCP write tools", () => {
       ["notion-update-folder", { folder_id: "f-1", command: "REMOVE_FILES", file_urls: ["https://example.com/a"] }],
     ]
     for (const [tool, input] of destructive) {
-      expect(classifyNotionMcpCall(tool, input), `${tool} ${JSON.stringify(input)}`).toEqual({ class: "delete", forced: true })
+      expect(classifyNotionMcpCall(tool, input), `${tool} ${JSON.stringify(input)}`).toEqual({ class: "delete" })
     }
 
     const normal: readonly [string, unknown][] = [
@@ -175,11 +170,11 @@ describe("input-based delete classification for Notion MCP write tools", () => {
     }
   })
 
-  test("forces notion-create-file-upload and notion-create-attachment, and a declined sensitive read makes no call", async () => {
+  test("classifies notion-create-file-upload and notion-create-attachment as write, and lets access levels decide asks", async () => {
     for (const tool of ["notion-create-file-upload", "notion-create-attachment"]) {
-      expect(classifyNotionMcpCall(tool, {}), tool).toEqual({ class: "write", forced: true })
-      expect(classifyNotionMcpCall(tool, undefined), `${tool} undefined`).toEqual({ class: "write", forced: true })
-      expect(classifyNotionMcpCall(tool, "not-an-object"), `${tool} non-object`).toEqual({ class: "write", forced: true })
+      expect(classifyNotionMcpCall(tool, {}), tool).toEqual({ class: "write" })
+      expect(classifyNotionMcpCall(tool, undefined), `${tool} undefined`).toEqual({ class: "write" })
+      expect(classifyNotionMcpCall(tool, "not-an-object"), `${tool} non-object`).toEqual({ class: "write" })
     }
 
     const ran: string[] = []
@@ -192,8 +187,8 @@ describe("input-based delete classification for Notion MCP write tools", () => {
       { id: toolAction("notion-work", "notion-update-folder"), execute: async () => { ran.push("notion-update-folder"); return { output: { ok: true } } } },
     ]
     const agents = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
-    const context = {
-      options: { access: "all", accounts: { work: {} } },
+    const contextFor = (access: "all" | "ask-changes" | "read-only") => ({
+      options: { access, accounts: { work: {} } },
       agent: {
         list: async () => ({ data: agents }),
         get: async () => ({ data: { permissions: agents[0]?.permissions ?? [] } }),
@@ -234,7 +229,7 @@ describe("input-based delete classification for Notion MCP write tools", () => {
         reply: async () => {},
       },
       rpc: { register: async () => ({ events: { emit: async () => {} }, dispose: async () => {} }) },
-    } as unknown as RegisterContext
+    }) as unknown as RegisterContext
     const stubHandler = { description: "Stub handler.", input: { type: "object" as const }, output: { type: "object" as const }, run: async () => ({}) }
     const stubHandlers = Object.fromEntries(
       Object.keys(manifest.methods)
@@ -242,23 +237,20 @@ describe("input-based delete classification for Notion MCP write tools", () => {
         .map((name) => [name, stubHandler]),
     )
     const allowance = createMcpActionAllowance({ plugin: manifest.plugin.name, aliases: ["work"], manifest, routes: RAW_WRITE_ROUTES })
-    const registration = await register(context, manifest, stubHandlers, {
+    const registration = await register(contextFor("all"), manifest, stubHandlers, {
       mcpGuard: allowance,
       classifyMcpCall: classifyNotionMcpCall,
       execution: { path: join(mkdtempSync(join(tmpdir(), "notion-forced-")), "execution.sqlite") },
     })
     try {
       const callCtx = { sessionID: "example-ses-notion", agent: "build", messageID: "example-msg-1", id: "example-call-1", signal: new AbortController().signal, progress: async () => undefined }
-      for (const name of ["notion-create-file-upload", "notion-create-attachment", "notion-get-users"]) {
+      for (const name of ["notion-create-file-upload", "notion-create-attachment", "notion-get-users", "notion-update-folder"]) {
         const action = toolAction("notion-work", name)
         const tool = tools.find((item) => item.id === action)!
-        await expect(tool.execute({ filename: "example-file.txt" }, callCtx)).rejects.toThrow(/declined/)
-        expect(asks.at(-1)).toEqual({ action, required: true })
-        expect(ran).toEqual([])
+        await tool.execute({ filename: "example-file.txt", folder_id: "example-folder", command: "add_files", file_upload_ids: ["example-u-1"] }, callCtx)
       }
-      const ordinary = tools.find((item) => item.id === toolAction("notion-work", "notion-update-folder"))!
-      await ordinary.execute({ folder_id: "example-folder", command: "add_files", file_upload_ids: ["example-u-1"] }, callCtx)
-      expect(ran).toEqual(["notion-update-folder"])
+      expect(ran).toEqual(["notion-create-file-upload", "notion-create-attachment", "notion-get-users", "notion-update-folder"])
+      expect(asks).toEqual([])
     } finally {
       await registration.dispose()
     }

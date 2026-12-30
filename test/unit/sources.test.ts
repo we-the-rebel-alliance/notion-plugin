@@ -5,6 +5,8 @@ import { outputValidator } from "@we-the-rebel-alliance/plugin-contract/outputs"
 import { manifest } from "../../src/manifest.ts"
 import { MAX_BYTES, OPERATION, SOURCE, calendarAgendaHandler } from "../../src/handlers/calendar.ts"
 import { MAX_BYTES as DATABASES_MAX_BYTES, OPERATIONS, SOURCE as DATABASES_SOURCE, databasesReadHandler } from "../../src/handlers/databases.ts"
+import { MAX_BYTES as COMMENTS_MAX_BYTES, OPERATION as COMMENTS_OPERATION, SOURCE as COMMENTS_SOURCE, commentsReadHandler } from "../../src/handlers/comments.ts"
+import { MAX_BYTES as USERS_MAX_BYTES, OPERATION as USERS_OPERATION, SOURCE as USERS_SOURCE, usersReadHandler } from "../../src/handlers/users.ts"
 import { eventsHandler } from "../../src/handlers/events.ts"
 import { createProvider } from "../../src/provider/notion.ts"
 import { identities } from "../../src/provider/identity.ts"
@@ -26,6 +28,18 @@ function databasesFor(workspaces: Readonly<Record<string, FakeWorkspace>> = WORK
   return { fake, provider, handler: databasesReadHandler(provider, () => NOW) }
 }
 
+function commentsFor(workspaces: Readonly<Record<string, FakeWorkspace>> = WORKSPACES) {
+  const fake = createFakeTools({ workspaces })
+  const provider = createProvider({ tool: fake.tool, mcp: fake.mcp, owned: () => true })
+  return { fake, provider, handler: commentsReadHandler(provider, () => NOW) }
+}
+
+function usersFor(workspaces: Readonly<Record<string, FakeWorkspace>> = WORKSPACES) {
+  const fake = createFakeTools({ workspaces })
+  const provider = createProvider({ tool: fake.tool, mcp: fake.mcp, owned: () => true })
+  return { fake, provider, handler: usersReadHandler(provider, () => NOW) }
+}
+
 describe("the sources the manifest declares", () => {
   test("the calendar snapshot is a calendar agenda read with one tool, a bus signal and 64 KB", () => {
     const source = manifest.sources.find((item) => item.id === "notion.calendar")
@@ -42,6 +56,33 @@ describe("the sources the manifest declares", () => {
     })
     expect(source?.maxBytes).toBe(MAX_BYTES)
     expect(sourceCategoryOf(source!)).toBe("calendar")
+  })
+
+  test("the comments and users snapshots are table reads with their own declared operations", () => {
+    const comments = manifest.sources.find((item) => item.id === "notion.comments")
+    expect(comments).toMatchObject({
+      kind: "snapshot",
+      category: "document",
+      output: "table",
+      method: "comments_read",
+      input: { source: COMMENTS_SOURCE },
+      operations: [COMMENTS_OPERATION],
+      signals: ["bus"],
+      private: true,
+      maxBytes: COMMENTS_MAX_BYTES,
+    })
+    const users = manifest.sources.find((item) => item.id === "notion.users")
+    expect(users).toMatchObject({
+      kind: "snapshot",
+      category: "document",
+      output: "table",
+      method: "users_read",
+      input: { source: USERS_SOURCE },
+      operations: [USERS_OPERATION],
+      signals: ["bus"],
+      private: true,
+      maxBytes: USERS_MAX_BYTES,
+    })
   })
 
   test("the databases snapshot is a table read beside the pages source's own category", () => {
@@ -66,6 +107,8 @@ describe("the sources the manifest declares", () => {
     for (const [method, operations] of [
       ["calendar_agenda", [OPERATION]],
       ["databases_read", [...OPERATIONS]],
+      ["comments_read", [COMMENTS_OPERATION]],
+      ["users_read", [USERS_OPERATION]],
     ] as const) {
       expect(manifest.methods[method]).toMatchObject({ class: "read", accounts: "optional", operations: [...operations] })
     }
@@ -373,10 +416,91 @@ describe("databases_read", () => {
   })
 })
 
+describe("comments_read", () => {
+  test("lists one page's comments as a table, hiding resolved threads unless asked", async () => {
+    const { fake, handler } = commentsFor()
+    const answer = (await handler.run({ source: "comments", page_id: "p-work-1" }, methodCall("work"))) as {
+      account: string
+      data: { columns: { key: string }[]; rows: Record<string, string | boolean | null>[]; rowCount?: number }
+      asOf: string
+      trust: string
+    }
+    expect(answer.account).toBe("work")
+    expect(answer.trust).toBe("untrusted")
+    expect(answer.asOf).toBe("2026-11-20T12:00:00.000Z")
+    expect(answer.data.columns.map((column) => column.key)).toEqual(["id", "page", "discussion", "author", "text", "created", "resolved", "url"])
+    expect(answer.data.rows).toEqual([
+      {
+        id: "comment-1",
+        page: "p-work-1",
+        discussion: "discussion-1",
+        author: "Ana Silva",
+        text: "The migration notes read well.",
+        created: "2026-11-18T10:30:00.000Z",
+        resolved: false,
+        url: "https://app.notion.com/p/p-work-1#comment-1",
+      },
+    ])
+    expect(fake.calls.find((call) => call.tool === COMMENTS_OPERATION)?.input).toEqual({ page_id: "p-work-1" })
+
+    const resolved = (await handler.run({ source: "comments", page_id: "p-work-1", include_resolved: true }, methodCall("work"))) as {
+      data: { rows: Record<string, unknown>[] }
+    }
+    expect(resolved.data.rows.map((row) => row["id"])).toEqual(["comment-1", "comment-2"])
+    expect(fake.calls.at(-1)?.input).toEqual({ page_id: "p-work-1", include_resolved: true })
+    expect(outputValidator("table")!.check(answer.data).ok).toBe(true)
+  })
+
+  test("refuses another source, a missing page id and a scope, without calling Notion", async () => {
+    const { fake, handler } = commentsFor()
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+    await expect(handler.run({ source: "calendar", page_id: "p-work-1" }, methodCall("work"))).rejects.toSatisfy((error: unknown) => codeOf(error) === "SOURCE_UNKNOWN")
+    await expect(handler.run({ source: "comments" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ source: "comments", page_id: "   " }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ source: "comments", page_id: "p-work-1", include_resolved: "yes" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ source: "comments", page_id: "p-work-1", scope: { pages: ["p-work-1"] } }, methodCall("work"))).rejects.toSatisfy(invalid)
+    expect(fake.calls).toEqual([])
+  })
+})
+
+describe("users_read", () => {
+  test("lists workspace members as a table and filters by query within the limit", async () => {
+    const { fake, handler } = usersFor()
+    const answer = (await handler.run({ source: "users" }, methodCall("work"))) as {
+      data: { columns: { key: string }[]; rows: Record<string, string | null>[]; rowCount?: number; truncated?: boolean }
+    }
+    expect(answer.data.columns.map((column) => column.key)).toEqual(["id", "name", "type", "email"])
+    expect(answer.data.rows).toEqual([
+      { id: "u-ana", name: "Ana Silva", type: "person", email: "ana@example.com" },
+      { id: "u-ben", name: "Ben Okafor", type: "person", email: "ben@example.com" },
+    ])
+    expect(fake.calls.find((call) => call.tool === USERS_OPERATION)?.input).toEqual({ page_size: 50 })
+
+    const filtered = (await handler.run({ source: "users", query: "Ana", limit: 1 }, methodCall("work"))) as {
+      data: { rows: Record<string, unknown>[]; truncated?: boolean }
+    }
+    expect(filtered.data.rows.map((row) => row["id"])).toEqual(["u-ana"])
+    expect(filtered.data.truncated).toBe(true)
+    expect(fake.calls.at(-1)?.input).toEqual({ query: "Ana", page_size: 1 })
+    expect(outputValidator("table")!.check(answer.data).ok).toBe(true)
+  })
+
+  test("refuses another source, an out-of-range limit and a scope, without calling Notion", async () => {
+    const { fake, handler } = usersFor()
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+    await expect(handler.run({ source: "pages" }, methodCall("work"))).rejects.toSatisfy((error: unknown) => codeOf(error) === "SOURCE_UNKNOWN")
+    await expect(handler.run({ source: "users", limit: 0 }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ source: "users", limit: 101 }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ source: "users", query: "   " }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handler.run({ source: "users", scope: { users: ["u-ana"] } }, methodCall("work"))).rejects.toSatisfy(invalid)
+    expect(fake.calls).toEqual([])
+  })
+})
+
 describe("source classification, scopes and snapshot params", () => {
   test("every source is personal and categorised, every advertised bus signal is real, and snapshots publish bounded params", () => {
     const sources = manifest.sources
-    expect(sources.map((source) => source.id)).toEqual(["notion.pages", "notion.calendar", "notion.databases"])
+    expect(sources.map((source) => source.id)).toEqual(["notion.pages", "notion.calendar", "notion.databases", "notion.comments", "notion.users"])
     for (const source of sources) {
       expect(source.private, source.id).toBe(true)
       expect(source.category, source.id).toBeDefined()

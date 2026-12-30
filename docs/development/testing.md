@@ -21,15 +21,15 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 |---|---|
 | `test/unit/accounts.test.ts` | one MCP server per alias, the adoption of the user's own `notion` entry and the conflict |
 | `test/unit/accounts-profile.test.ts` | closed account profiles on `accounts_add`, stored-record reporting without deletion, and top-level `options.oauth` forwarding |
-| `test/unit/actions.test.ts` | the nine action entries, previews, vendor shapes, commits, write-result authority, calendar target resolution and party bounds |
+| `test/unit/actions.test.ts` | the fifteen action entries, previews, vendor shapes, commits, write-result authority, calendar target resolution and party bounds |
 | `test/unit/oauth-redirect.test.ts` | the OAuth redirect precedence (top-level, `NOTION_OAUTH_` environment pair), the URL and port refusals, the `callback_port` forwarding and the discovery preservation when no redirect is set |
 | `test/unit/events.test.ts` | the search walk, last-edit ordering, the plan gate, gaps, the URL filter and the cursor |
 | `test/unit/lockfile.test.ts` | the contract's tag and commit, and every `cross-spawn` copy past its advisory |
 | `test/unit/manifest.test.ts` | the v2 manifest's methods, classes, accounts, effects, sources, params, scope, bindings, signals, consent projection and hash |
 | `test/unit/read-policy.test.ts` | the installed manifest compiled through `compileReadPolicySource`, scope selection equality, calendar relative windows, defaults, capability refusals and long database selectors |
-| `test/unit/vendor.test.ts` | all 79 explicit vendor methods, collision refusal, per-alias rules, sensitive reads and alias-bound synthetic MCP calls |
+| `test/unit/vendor.test.ts` | all 79 explicit vendor methods, collision refusal, per-alias rules, allow-by-default permissions and alias-bound synthetic MCP calls |
 | `test/unit/presentation.test.ts` | presentation v1 indexing, neutral and alternate-brand screens, requested versus granted scopes and wrong-account or wrong-alias failure |
-| `test/unit/sources.test.ts` | the three sources, calendar and databases params, opaque scope arrays, long URLs, local scope enforcement and refusals before provider calls |
+| `test/unit/sources.test.ts` | the five sources, calendar, databases, comments and users params, opaque scope arrays, long URLs, local scope enforcement and refusals before provider calls |
 | `test/unit/notice.test.ts` | the bundled licences in `NOTICE` |
 | `test/unit/probe.test.ts` | one identity read per alias, no content, accounts list and revoke |
 | `test/unit/provider.test.ts` | alias to server to MCP tool, the error mapping, write uncertainty and the `notion-search` answer parser |

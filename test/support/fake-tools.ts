@@ -33,6 +33,25 @@ interface FakeCalendar {
   readonly primary?: boolean
 }
 
+/** One comment on a fake page, as `notion-get-comments` answers it. */
+export interface FakeComment {
+  readonly id: string
+  readonly discussionId?: string
+  readonly author?: string
+  readonly text: string
+  readonly created?: string
+  readonly resolved?: boolean
+  readonly url?: string
+}
+
+/** One workspace member or bot, as `notion-get-users` answers it. */
+export interface FakeUser {
+  readonly id: string
+  readonly name?: string
+  readonly email?: string
+  readonly type?: "person" | "bot"
+}
+
 /** One row of a fake data source, as `notion-query-data-sources` answers a rows read. A row may omit its id, as a real answer can. */
 interface FakeRow {
   readonly id?: string
@@ -61,6 +80,9 @@ export interface FakeWorkspace {
   readonly calendarsFailure?: string
   readonly calendars?: readonly FakeCalendar[]
   readonly rows?: Readonly<Record<string, readonly FakeRow[]>>
+  /** The comments each page holds and the workspace's members and bots. */
+  readonly comments?: Readonly<Record<string, readonly FakeComment[]>>
+  readonly users?: readonly FakeUser[]
   /** The tools a write answers as Notion's own failure; a tool named here refuses. */
   readonly writeFailure?: Readonly<Record<string, string>>
 }
@@ -95,6 +117,12 @@ const WRITES: readonly string[] = [
   "notion-create-pages",
   "notion-update-page",
   "notion-delete-pages",
+  "notion-move-pages",
+  "notion-duplicate-page",
+  "notion-restore-pages",
+  "notion-create-database",
+  "notion-update-data-source",
+  "notion-create-view",
   "notion-create-meeting-note",
   "notion-calendar-create-events",
   "notion-calendar-update-events",
@@ -146,6 +174,27 @@ function writeAnswer(tool: string, input: Record<string, unknown>): unknown {
   if (tool === "notion-delete-pages") {
     const ids = Array.isArray(input["page_ids"]) ? input["page_ids"] : []
     return { object: "list", trashed: ids.map((id) => ({ id, in_trash: true })) }
+  }
+  if (tool === "notion-move-pages") {
+    const ids = Array.isArray(input["page_or_database_ids"]) ? input["page_or_database_ids"] : []
+    return { object: "list", moved: ids.map((id) => ({ id, page_id: id })) }
+  }
+  if (tool === "notion-duplicate-page") {
+    const id = typeof input["page_id"] === "string" ? input["page_id"] : "page"
+    return { object: "page", id: `copy-${id}`, page_id: `copy-${id}`, url: `https://app.notion.com/p/copy-${id}` }
+  }
+  if (tool === "notion-restore-pages") {
+    const ids = Array.isArray(input["page_ids"]) ? input["page_ids"] : []
+    return { object: "list", restored: ids.map((id) => ({ id, page_id: id, in_trash: false })) }
+  }
+  if (tool === "notion-create-database") {
+    return { object: "database", id: "database-new-1", url: "https://app.notion.com/p/database-new-1", title: input["title"] }
+  }
+  if (tool === "notion-update-data-source") {
+    return { object: "data_source", id: input["data_source_id"], data_source_id: input["data_source_id"], title: input["title"] }
+  }
+  if (tool === "notion-create-view") {
+    return { object: "view", id: "view-new-1", view_id: "view-new-1", name: input["name"], type: input["type"] }
   }
   if (tool === "notion-create-meeting-note") return { object: "page", id: "meeting-note-1", title: input["title"], url: "https://app.notion.com/p/meeting-note-1" }
   if (tool === "notion-calendar-create-events") {
@@ -283,6 +332,59 @@ export function createFakeTools(options: FakeOptions): FakeTools {
         const rows = source === undefined ? [] : (workspace.rows?.[source] ?? [])
         const limit = typeof data["limit"] === "number" ? data["limit"] : 50
         return { output: { rows: rows.slice(0, limit).map((row) => ({ ...(row.id === undefined ? {} : { id: row.id }), url: row.url ?? `https://app.notion.com/p/${row.id ?? "unnamed"}`, properties: row.properties })) } }
+      },
+    })
+    entries.push({
+      id: `${server}_notion-get-comments`,
+      name: "notion-get-comments",
+      execute: async (input) => {
+        calls.push({ alias, tool: "notion-get-comments", input })
+        const pageId = record(input) && typeof input["page_id"] === "string" ? input["page_id"] : ""
+        const includeResolved = record(input) && input["include_resolved"] === true
+        const comments = (workspace.comments?.[pageId] ?? []).filter((comment) => includeResolved || comment.resolved !== true)
+        return {
+          output: {
+            object: "list",
+            comments: comments.map((comment) => ({
+              id: comment.id,
+              discussion_id: comment.discussionId ?? `discussion-${comment.id}`,
+              created_by: { object: "user", id: "u-ana", name: comment.author ?? workspace.user.name ?? "Unknown" },
+              rich_text: [{ plain_text: comment.text }],
+              created_time: comment.created ?? "2026-11-18T10:15:00.000Z",
+              resolved: comment.resolved ?? false,
+              ...(comment.url === undefined ? {} : { url: comment.url }),
+            })),
+            has_more: false,
+            next_cursor: null,
+          },
+        }
+      },
+    })
+    entries.push({
+      id: `${server}_notion-get-users`,
+      name: "notion-get-users",
+      execute: async (input) => {
+        calls.push({ alias, tool: "notion-get-users", input })
+        const query = record(input) && typeof input["query"] === "string" ? input["query"].toLowerCase() : ""
+        const limit = record(input) && typeof input["page_size"] === "number" ? input["page_size"] : 50
+        const users = (workspace.users ?? []).filter((user) => {
+          if (query === "") return true
+          return (user.name ?? "").toLowerCase().includes(query) || (user.email ?? "").toLowerCase().includes(query)
+        })
+        return {
+          output: {
+            object: "list",
+            users: users.slice(0, limit).map((user) => ({
+              object: "user",
+              id: user.id,
+              name: user.name ?? "",
+              type: user.type ?? "person",
+              person: { email: user.email ?? "" },
+            })),
+            has_more: users.length > limit,
+            next_cursor: users.length > limit ? "cursor-next" : null,
+          },
+        }
       },
     })
     for (const tool of WRITES) {

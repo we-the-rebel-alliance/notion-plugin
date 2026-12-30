@@ -432,6 +432,268 @@
           "trust": "untrusted"
         }
       }
+    },
+    "notion.comments": {
+      "snapshot": {
+        "input": {
+          "source": "comments",
+          "page_id": "p-work-1"
+        },
+        "answer": {
+          "account": "work",
+          "data": {
+            "columns": [
+              {
+                "key": "id",
+                "label": "Id"
+              },
+              {
+                "key": "page",
+                "label": "Page"
+              },
+              {
+                "key": "discussion",
+                "label": "Discussion"
+              },
+              {
+                "key": "author",
+                "label": "Author"
+              },
+              {
+                "key": "text",
+                "label": "Comment"
+              },
+              {
+                "key": "created",
+                "label": "Created"
+              },
+              {
+                "key": "resolved",
+                "label": "Resolved"
+              },
+              {
+                "key": "url",
+                "label": "Url"
+              }
+            ],
+            "rows": [
+              {
+                "id": "comment-1",
+                "page": "p-work-1",
+                "discussion": "discussion-1",
+                "author": "Ana Silva",
+                "text": "The migration notes read well.",
+                "created": "2026-11-18T10:30:00.000Z",
+                "resolved": false,
+                "url": "https://app.notion.com/p/p-work-1#comment-1"
+              }
+            ],
+            "rowCount": 1
+          },
+          "asOf": "2026-11-20T12:00:00.000Z",
+          "trust": "untrusted"
+        }
+      },
+      "cases": [
+        {
+          "case": "including resolved threads",
+          "input": {
+            "source": "comments",
+            "page_id": "p-work-1",
+            "include_resolved": true
+          },
+          "answer": {
+            "account": "work",
+            "data": {
+              "columns": [
+                {
+                  "key": "id",
+                  "label": "Id"
+                },
+                {
+                  "key": "page",
+                  "label": "Page"
+                },
+                {
+                  "key": "discussion",
+                  "label": "Discussion"
+                },
+                {
+                  "key": "author",
+                  "label": "Author"
+                },
+                {
+                  "key": "text",
+                  "label": "Comment"
+                },
+                {
+                  "key": "created",
+                  "label": "Created"
+                },
+                {
+                  "key": "resolved",
+                  "label": "Resolved"
+                },
+                {
+                  "key": "url",
+                  "label": "Url"
+                }
+              ],
+              "rows": [
+                {
+                  "id": "comment-1",
+                  "page": "p-work-1",
+                  "discussion": "discussion-1",
+                  "author": "Ana Silva",
+                  "text": "The migration notes read well.",
+                  "created": "2026-11-18T10:30:00.000Z",
+                  "resolved": false,
+                  "url": "https://app.notion.com/p/p-work-1#comment-1"
+                },
+                {
+                  "id": "comment-2",
+                  "page": "p-work-1",
+                  "discussion": "discussion-1",
+                  "author": "Ben Okafor",
+                  "text": "Resolved note.",
+                  "created": "2026-11-18T11:00:00.000Z",
+                  "resolved": true,
+                  "url": null
+                }
+              ],
+              "rowCount": 2
+            },
+            "asOf": "2026-11-20T12:00:00.000Z",
+            "trust": "untrusted"
+          }
+        }
+      ],
+      "probe": {
+        "answer": {
+          "source": "comments",
+          "account": "work",
+          "owner": {
+            "id": "notion:u-ana",
+            "label": "Ana Silva",
+            "orgs": [
+              {
+                "id": "notion-workspace:ws-work",
+                "label": "Northwind Studio"
+              }
+            ]
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    "notion.users": {
+      "snapshot": {
+        "input": {
+          "source": "users"
+        },
+        "answer": {
+          "account": "work",
+          "data": {
+            "columns": [
+              {
+                "key": "id",
+                "label": "Id"
+              },
+              {
+                "key": "name",
+                "label": "Name"
+              },
+              {
+                "key": "type",
+                "label": "Type"
+              },
+              {
+                "key": "email",
+                "label": "Email"
+              }
+            ],
+            "rows": [
+              {
+                "id": "u-ana",
+                "name": "Ana Silva",
+                "type": "person",
+                "email": "ana@example.com"
+              },
+              {
+                "id": "u-ben",
+                "name": "Ben Okafor",
+                "type": "person",
+                "email": "ben@example.com"
+              }
+            ],
+            "rowCount": 2
+          },
+          "asOf": "2026-11-20T12:00:00.000Z",
+          "trust": "untrusted"
+        }
+      },
+      "cases": [
+        {
+          "case": "one matching member",
+          "input": {
+            "source": "users",
+            "query": "Ana",
+            "limit": 1
+          },
+          "answer": {
+            "account": "work",
+            "data": {
+              "columns": [
+                {
+                  "key": "id",
+                  "label": "Id"
+                },
+                {
+                  "key": "name",
+                  "label": "Name"
+                },
+                {
+                  "key": "type",
+                  "label": "Type"
+                },
+                {
+                  "key": "email",
+                  "label": "Email"
+                }
+              ],
+              "rows": [
+                {
+                  "id": "u-ana",
+                  "name": "Ana Silva",
+                  "type": "person",
+                  "email": "ana@example.com"
+                }
+              ],
+              "rowCount": 1,
+              "truncated": true
+            },
+            "asOf": "2026-11-20T12:00:00.000Z",
+            "trust": "untrusted"
+          }
+        }
+      ],
+      "probe": {
+        "answer": {
+          "source": "users",
+          "account": "work",
+          "owner": {
+            "id": "notion:u-ana",
+            "label": "Ana Silva",
+            "orgs": [
+              {
+                "id": "notion-workspace:ws-work",
+                "label": "Northwind Studio"
+              }
+            ]
+          },
+          "trust": "untrusted"
+        }
+      }
     }
   },
   "events": {
@@ -441,7 +703,7 @@
     ],
     "status": {
       "name": "notion",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",
@@ -717,6 +979,162 @@
       }
     },
     {
+      "id": "notion.page-move",
+      "preview": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.page-move",
+            "tool": "notion-move-pages",
+            "summary": "Move the page under the page p-work-1.",
+            "input": {
+              "page_or_database_ids": [
+                "p-work-2"
+              ],
+              "new_parent": {
+                "page_id": "p-work-1"
+              }
+            }
+          },
+          "reaches": [
+            {
+              "id": "notion-page:p-work-1",
+              "label": "Everyone who can see the page"
+            },
+            {
+              "id": "notion-page:p-work-2",
+              "label": "Everyone who can see the page"
+            }
+          ],
+          "changes": [
+            "Move the page under the page p-work-1.",
+            "Everyone who can see the new parent may gain access, and people who relied on the old parent may lose it.",
+            "The moved pages keep their content and links."
+          ],
+          "cost": "A Notion change costs nothing beyond the account's own plan.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.page-move",
+            "ok": true,
+            "tool": "notion-move-pages",
+            "answer": {
+              "object": "list",
+              "moved": [
+                {
+                  "id": "p-work-2",
+                  "page_id": "p-work-2"
+                }
+              ]
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "notion.page-duplicate",
+      "preview": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.page-duplicate",
+            "tool": "notion-duplicate-page",
+            "summary": "Create a copy of the page p-work-1.",
+            "input": {
+              "page_id": "p-work-1"
+            }
+          },
+          "reaches": [
+            {
+              "id": "notion-page:p-work-1",
+              "label": "Everyone who can see the page"
+            }
+          ],
+          "changes": [
+            "Create a copy of the page p-work-1.",
+            "Everyone who can see the source page can see the copy, and the source page is unchanged.",
+            "The copy can be moved or trashed afterwards."
+          ],
+          "cost": "A Notion change costs nothing beyond the account's own plan.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.page-duplicate",
+            "ok": true,
+            "tool": "notion-duplicate-page",
+            "answer": {
+              "object": "page",
+              "id": "copy-p-work-1",
+              "page_id": "copy-p-work-1",
+              "url": "https://app.notion.com/p/copy-p-work-1"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "notion.page-restore",
+      "preview": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.page-restore",
+            "tool": "notion-restore-pages",
+            "summary": "Restore the page from Trash: p-work-1.",
+            "input": {
+              "page_ids": [
+                "p-work-1"
+              ]
+            }
+          },
+          "reaches": [
+            {
+              "id": "notion-page:p-work-1",
+              "label": "Everyone who can see the page"
+            }
+          ],
+          "changes": [
+            "Restore the page from Trash: p-work-1.",
+            "Everyone who could see them regains access, and their links work again.",
+            "A page returns under its previous parent where Notion still keeps it."
+          ],
+          "cost": "A Notion change costs nothing beyond the account's own plan.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.page-restore",
+            "ok": true,
+            "tool": "notion-restore-pages",
+            "answer": {
+              "object": "list",
+              "restored": [
+                {
+                  "id": "p-work-1",
+                  "page_id": "p-work-1",
+                  "in_trash": false
+                }
+              ]
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
       "id": "notion.meeting-note-create",
       "preview": {
         "answer": {
@@ -757,6 +1175,153 @@
               "id": "meeting-note-1",
               "title": "Queue migration standup",
               "url": "https://app.notion.com/p/meeting-note-1"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "notion.database-create",
+      "preview": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.database-create",
+            "tool": "notion-create-database",
+            "summary": "Create the database \"Migration tracker\" under the page p-work-1.",
+            "input": {
+              "parent": {
+                "page_id": "p-work-1"
+              },
+              "title": "Migration tracker",
+              "description": "Tracks the queue migration."
+            }
+          },
+          "reaches": [
+            {
+              "id": "notion-page:p-work-1",
+              "label": "Everyone who can see the page"
+            }
+          ],
+          "changes": [
+            "Create the database \"Migration tracker\" under the page p-work-1.",
+            "Everyone who can see the parent page can see the database and its rows.",
+            "The database can be updated or trashed afterwards."
+          ],
+          "cost": "A Notion change costs nothing beyond the account's own plan.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.database-create",
+            "ok": true,
+            "tool": "notion-create-database",
+            "answer": {
+              "object": "database",
+              "id": "database-new-1",
+              "url": "https://app.notion.com/p/database-new-1",
+              "title": "Migration tracker"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "notion.database-update",
+      "preview": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.database-update",
+            "tool": "notion-update-data-source",
+            "summary": "Update the database metadata for data source collection://tracker.",
+            "input": {
+              "data_source_id": "collection://tracker",
+              "title": "Queue tracker",
+              "description": "Updated tracker."
+            }
+          },
+          "reaches": [
+            {
+              "id": "notion-database:collection://tracker",
+              "label": "Everyone who can see the database"
+            }
+          ],
+          "changes": [
+            "Update the database metadata for data source collection://tracker.",
+            "Everyone who can see the database sees the new title, description or inline state.",
+            "The database's rows and schema are unchanged."
+          ],
+          "cost": "A Notion change costs nothing beyond the account's own plan.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.database-update",
+            "ok": true,
+            "tool": "notion-update-data-source",
+            "answer": {
+              "object": "data_source",
+              "id": "collection://tracker",
+              "data_source_id": "collection://tracker",
+              "title": "Queue tracker"
+            }
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "notion.view-create",
+      "preview": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.view-create",
+            "tool": "notion-create-view",
+            "summary": "Create the view \"Late\" of type table on data source collection://tracker.",
+            "input": {
+              "data_source_id": "collection://tracker",
+              "name": "Late",
+              "type": "table"
+            }
+          },
+          "reaches": [
+            {
+              "id": "notion-database:collection://tracker",
+              "label": "Everyone who can see the database"
+            }
+          ],
+          "changes": [
+            "Create the view \"Late\" of type table on data source collection://tracker.",
+            "Everyone who can see the database can use the new view named \"Late\".",
+            "The view can be updated or deleted afterwards."
+          ],
+          "cost": "A Notion change costs nothing beyond the account's own plan.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "action": "notion.view-create",
+            "ok": true,
+            "tool": "notion-create-view",
+            "answer": {
+              "object": "view",
+              "id": "view-new-1",
+              "view_id": "view-new-1",
+              "name": "Late",
+              "type": "table"
             }
           },
           "trust": "untrusted"
@@ -1159,6 +1724,13 @@
       "databases_read": {
         "source": "databases"
       },
+      "comments_read": {
+        "source": "comments",
+        "page_id": "p-work-1"
+      },
+      "users_read": {
+        "source": "users"
+      },
       "plan_comment": {
         "page_id": "p-work-1",
         "markdown": "The migration notes read well."
@@ -1182,6 +1754,18 @@
           "p-work-1"
         ]
       },
+      "plan_page_move": {
+        "page_id": "p-work-2",
+        "new_parent": {
+          "page_id": "p-work-1"
+        }
+      },
+      "plan_page_duplicate": {
+        "page_id": "p-work-1"
+      },
+      "plan_page_restore": {
+        "page_id": "p-work-1"
+      },
       "plan_meeting_note_create": {
         "title": "Queue migration standup",
         "content": "Decisions and owners.",
@@ -1190,6 +1774,21 @@
           "calendarId": "cal-work",
           "eventId": "event-standup"
         }
+      },
+      "plan_database_create": {
+        "parent_page_id": "p-work-1",
+        "title": "Migration tracker",
+        "description": "Tracks the queue migration."
+      },
+      "plan_database_update": {
+        "data_source_id": "collection://tracker",
+        "title": "Queue tracker",
+        "description": "Updated tracker."
+      },
+      "plan_view_create": {
+        "data_source_id": "collection://tracker",
+        "name": "Late",
+        "type": "table"
       },
       "plan_calendar_create": {
         "time_zone": "Europe/London",
@@ -1287,7 +1886,49 @@
         }
       },
       {
+        "method": "commit_page_move",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "commit_page_duplicate",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "commit_page_restore",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
         "method": "commit_meeting_note_create",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "commit_database_create",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "commit_database_update",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "commit_view_create",
         "ask": "denied",
         "expect": {
           "code": "PERMISSION_DENIED"

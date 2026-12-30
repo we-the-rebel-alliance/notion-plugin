@@ -41,7 +41,13 @@ const INPUT: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   "notion.page-create": { title: "Migration retrospective", parent: { page_id: "p-work-1" }, content: "What went well." },
   "notion.page-update": { page_id: "p-work-1", command: "update_properties", properties: { title: "Queue migration notes, revised" } },
   "notion.page-delete": { page_ids: ["p-work-1"] },
+  "notion.page-move": { page_id: "p-work-2", new_parent: { page_id: "p-work-1" } },
+  "notion.page-duplicate": { page_id: "p-work-1" },
+  "notion.page-restore": { page_id: "p-work-1" },
   "notion.meeting-note-create": { title: "Queue migration standup" },
+  "notion.database-create": { parent_page_id: "p-work-1", title: "Migration tracker", description: "Tracks the queue migration." },
+  "notion.database-update": { data_source_id: "collection://tracker", title: "Queue tracker", description: "Updated tracker." },
+  "notion.view-create": { data_source_id: "collection://tracker", name: "Late", type: "table" },
   "notion.calendar-create": { time_zone: "Europe/London", events: [{ summary: "Sync", startTime: "2026-11-24T09:00:00.000Z", endTime: "2026-11-24T09:30:00.000Z" }] },
   "notion.calendar-update": { time_zone: "Europe/London", updates: [{ accountId: "cal-ana", calendarId: "cal-work", eventId: "event-standup", summary: "Renamed" }] },
   "notion.calendar-cancel": { events: [{ accountId: "cal-ana", calendarId: "cal-work", eventId: "event-review" }] },
@@ -52,13 +58,19 @@ const previewFor = async (handlers: ReturnType<typeof actionHandlers>, action: A
   (await handlers[action.preview]!.run(INPUT[action.id]!, methodCall(account))) as Record<string, unknown>
 
 describe("the action table", () => {
-  test("declares all nine actions in the manifest's order, with a preview and a different commit", () => {
+  test("declares all fourteen actions in the manifest's order, with a preview and a different commit", () => {
     expect(ACTIONS.map((action) => action.id)).toEqual([
       "notion.comment",
       "notion.page-create",
       "notion.page-update",
       "notion.page-delete",
+      "notion.page-move",
+      "notion.page-duplicate",
+      "notion.page-restore",
       "notion.meeting-note-create",
+      "notion.database-create",
+      "notion.database-update",
+      "notion.view-create",
       "notion.calendar-create",
       "notion.calendar-update",
       "notion.calendar-cancel",
@@ -77,7 +89,13 @@ describe("the action table", () => {
       "notion.page-create": { effects: ["notify"], className: "write", reversible: false },
       "notion.page-update": { effects: ["local"], className: "write", reversible: false },
       "notion.page-delete": { effects: ["irreversible"], className: "delete", reversible: false },
+      "notion.page-move": { effects: ["local"], className: "share", reversible: false },
+      "notion.page-duplicate": { effects: ["notify"], className: "write", reversible: false },
+      "notion.page-restore": { effects: ["local"], className: "write", reversible: false },
       "notion.meeting-note-create": { effects: ["local"], className: "write", reversible: false },
+      "notion.database-create": { effects: ["local"], className: "write", reversible: false },
+      "notion.database-update": { effects: ["local"], className: "write", reversible: false },
+      "notion.view-create": { effects: ["local"], className: "write", reversible: false },
       "notion.calendar-create": { effects: ["notify"], className: "send", reversible: false },
       "notion.calendar-update": { effects: ["notify"], className: "send", reversible: false },
       "notion.calendar-cancel": { effects: ["irreversible"], className: "delete", reversible: false },
@@ -98,7 +116,13 @@ describe("the action table", () => {
       "notion.page-create": ["notion.pages"],
       "notion.page-update": ["notion.pages"],
       "notion.page-delete": ["notion.pages"],
+      "notion.page-move": ["notion.pages"],
+      "notion.page-duplicate": ["notion.pages"],
+      "notion.page-restore": ["notion.pages"],
       "notion.meeting-note-create": ["notion.pages"],
+      "notion.database-create": ["notion.databases"],
+      "notion.database-update": ["notion.databases"],
+      "notion.view-create": ["notion.databases"],
       "notion.calendar-create": ["notion.calendar"],
       "notion.calendar-update": ["notion.calendar"],
       "notion.calendar-cancel": ["notion.calendar"],
@@ -320,6 +344,43 @@ describe("the vendor shapes a plan builds", () => {
     await expect(handlers["plan_calendar_cancel"]!.run({ events: [] }, methodCall("work"))).rejects.toSatisfy(invalid)
   })
 
+  test("the added page and database actions build exact vendor input and refuse invalid input", async () => {
+    const { handlers, fake } = handlersFor()
+    const invalid = (error: unknown) => codeOf(error) === "INPUT_INVALID"
+    const move = (await handlers["plan_page_move"]!.run({ page_id: "p-work-2", new_parent: { page_id: "p-work-1" } }, methodCall("work"))) as {
+      vendor: { input: Record<string, unknown> }
+      reaches?: { id: string }[]
+    }
+    expect(move.vendor.input).toEqual({ page_or_database_ids: ["p-work-2"], new_parent: { page_id: "p-work-1" } })
+    expect(move.reaches?.map((party) => party.id)).toEqual(["notion-page:p-work-1", "notion-page:p-work-2"])
+    await expect(handlers["plan_page_move"]!.run({ page_id: "p-work-2" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    await expect(handlers["plan_page_move"]!.run({ page_id: "p-work-2", new_parent: { page_id: "p", database_id: "d" } }, methodCall("work"))).rejects.toSatisfy(invalid)
+
+    const duplicate = (await handlers["plan_page_duplicate"]!.run({ page_id: "p-work-1" }, methodCall("work"))) as { vendor: { input: Record<string, unknown> } }
+    expect(duplicate.vendor.input).toEqual({ page_id: "p-work-1" })
+    const restore = (await handlers["plan_page_restore"]!.run({ page_id: "p-work-1" }, methodCall("work"))) as { vendor: { input: Record<string, unknown> } }
+    expect(restore.vendor.input).toEqual({ page_ids: ["p-work-1"] })
+
+    const database = (await handlers["plan_database_create"]!.run({ parent_page_id: "p-work-1", title: "Tracker", description: "Tracks work." }, methodCall("work"))) as {
+      vendor: { input: Record<string, unknown> }
+    }
+    expect(database.vendor.input).toEqual({ parent: { page_id: "p-work-1" }, title: "Tracker", description: "Tracks work." })
+    await expect(handlers["plan_database_create"]!.run({ title: "Tracker" }, methodCall("work"))).rejects.toSatisfy(invalid)
+
+    const update = (await handlers["plan_database_update"]!.run({ data_source_id: "collection://tracker", title: "Queue tracker", is_inline: true }, methodCall("work"))) as {
+      vendor: { input: Record<string, unknown> }
+    }
+    expect(update.vendor.input).toEqual({ data_source_id: "collection://tracker", title: "Queue tracker", is_inline: true })
+    await expect(handlers["plan_database_update"]!.run({ data_source_id: "collection://tracker" }, methodCall("work"))).rejects.toSatisfy(invalid)
+
+    const view = (await handlers["plan_view_create"]!.run({ data_source_id: "collection://tracker", name: "Late", type: "table", configure: { sorts: [] } }, methodCall("work"))) as {
+      vendor: { input: Record<string, unknown> }
+    }
+    expect(view.vendor.input).toEqual({ data_source_id: "collection://tracker", name: "Late", type: "table", configure: { sorts: [] } })
+    await expect(handlers["plan_view_create"]!.run({ data_source_id: "collection://tracker", name: "Late" }, methodCall("work"))).rejects.toSatisfy(invalid)
+    expect(fake.calls.some((call) => ["notion-move-pages", "notion-duplicate-page", "notion-restore-pages", "notion-create-database", "notion-update-data-source", "notion-create-view"].includes(call.tool))).toBe(false)
+  })
+
   test("a party's id stays inside 320 characters, however long the address", async () => {
     const { handlers } = handlersFor()
     const local = "a".repeat(300)
@@ -416,7 +477,7 @@ describe("a commit", () => {
     const agents = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }]
     const evaluateHooks: ((event: { action: string; metadata?: Record<string, unknown>; effect: "allow" | "deny" | "ask"; message?: string }) => void | Promise<void>)[] = []
     const context = {
-      options: { access: "all", accounts: { work: {} } },
+      options: { access: "ask-changes", accounts: { work: {} } },
       agent: {
         list: async () => ({ data: agents }),
         get: async () => ({ data: { permissions: agents[0]?.permissions ?? [] } }),
@@ -617,6 +678,10 @@ describe("write result validation and uncertainty", () => {
         input: { page_ids: ["p-work-1", "p-work-2"] },
         result: { output: { object: "list", trashed: [{ id: "p-work-1", in_trash: true }, { id: "p-work-1", in_trash: true }] } },
       },
+      { name: "partial page move", id: "notion.page-move", input: INPUT["notion.page-move"]!, result: { output: { moved: [] } } },
+      { name: "empty page duplicate", id: "notion.page-duplicate", input: INPUT["notion.page-duplicate"]!, result: { output: { object: "page" } } },
+      { name: "unrelated database update", id: "notion.database-update", input: INPUT["notion.database-update"]!, result: { output: { id: "collection://other" } } },
+      { name: "empty view create", id: "notion.view-create", input: INPUT["notion.view-create"]!, result: { output: { object: "view" } } },
       { name: "partial meeting note", id: "notion.meeting-note-create", input: INPUT["notion.meeting-note-create"]!, result: { output: { object: "page" } } },
       {
         name: "partial calendar create",

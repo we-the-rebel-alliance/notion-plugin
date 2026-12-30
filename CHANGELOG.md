@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.0.14] - 2026-12-30
+
+- Updates `@we-the-rebel-alliance/plugin-contract` to `v0.8.3` (`cccf84a31421717b335bde9f7d06bf86e5a863ec`) and rebuilds the bundle.
+- Adopts allow-by-default permissions under `options.access: "all"`: declared methods and pass-through tools run unless
+  a user OpenCode rule, operator policy or manifest `effect: "deny"` narrows them. `ask-changes` asks before every
+  mutating call, `read-only` denies mutating calls, and the stale `effect: "ask"` declarations are removed.
+- Adds the `notion.comments` snapshot (`comments_read`, `notion-get-comments`) and the `notion.users` snapshot
+  (`users_read`, `notion-get-users`), each a personal 64 KB `table` with bounded authority-bound params and refusal of a
+  restricted selection.
+- Adds six preview-then-commit actions over Notion's declared MCP tools: `notion.page-move` (`notion-move-pages`),
+  `notion.page-duplicate` (`notion-duplicate-page`), `notion.page-restore` (`notion-restore-pages`),
+  `notion.database-create` (`notion-create-database`), `notion.database-update` (`notion-update-data-source`, metadata
+  only; destructive schema and trash changes stay with the vendor's own tools) and `notion.view-create`
+  (`notion-create-view`). Each has a read-only plan, single-use commit, account and identity binding, write-result
+  validation and bus `changed` emission.
+- Documents the sources, actions and permissions audit in the README, docs and both skills, regenerates the
+  conformance fixture and documentation sections, and updates tests.
+
 ## 0.0.13 (2026-12-28)
 
 - Updates `@we-the-rebel-alliance/plugin-contract` to `v0.8.1` (`ac7885054679c116c4df5633dfd6a258063fd324`) and rebuilds the bundle.
