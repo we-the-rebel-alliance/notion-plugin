@@ -39,10 +39,11 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 | `test/unit/watch.test.ts` | the `account` bus watcher and the identity cache it clears |
 | `test/conformance/fixture.test.ts` | the recorded conformance answers, replayed so a changed answer fails the test |
 | `test/conformance/read.test.ts` | the v2 read helper over synthetic handlers with a test host authority resolver: fences, relative params, whole and restricted selections, capabilities, defaults, pick, revocation and refusals before calls |
-| `test/conformance/act.test.ts` | the v2 act helper over a test harness that wires a test grant verifier: effect-free preview, grant and ask confirmation, decline, duplicate protection, replay, wrong account and uncertain write failure |
+| `test/conformance/act.test.ts` | the v2 act helper over a test harness that wires a test grant verifier: effect-free preview, grant and ask confirmation, decline, duplicate protection, replay, wrong account and uncertain write failure, and every action's declined commit and replay |
 | `test/host/host.test.ts` | host `2.6.7` load, untested status on another OpenCode version, and `allowUntestedHost` having no effect |
 | `test/host/registration.test.ts` | the registration against the real 2.6.7 host's API |
 | `test/host/rpc.test.ts` | a populated `events_list` page over the host's RPC door, which encodes it against the page schema |
+| `test/host/sweep.test.ts` | the real SDK host with a provider counting reads and mutations separately and recording state transitions: two same-title pages in separate workspaces, declined page delete and sensitive read, exact source citation, dropped-reply replay, fresh-process cursor recovery and removal of access |
 | `test/host/skills.test.ts` | the real 2.6.7 host registers every skill and its YAML description |
 | `test/pack/pack.test.ts` | the packed tarball's exact bytes, manifest v2, presentation index and clean installed load |
 
@@ -51,6 +52,14 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 `fixtures/conformance.json` is the plugin's evidence to the conformance kit. The fake Notion boundary under
 `test/support/` answers two invented accounts. `RECORD=1 npm test` writes the fixture; `npm test` without `RECORD`
 fails on a difference instead of editing the file. `npx plugin-kit record` validates and redacts it.
+
+`plugin-kit check` reports provider-dependent checks as unproven warnings because its CLI never imports a synthetic
+provider fixture from disk. This plugin's provider reads through `ctx.tool.list` and a connected `ctx.mcp` server,
+while a trusted `syntheticProviderFixture` mock MCP backend is only dispatched through `run.invokeMcp` and is not
+installed into `ctx.tool.list` or `ctx.mcp.list` for that path. A programmatic `createHost` with a fixture therefore
+still refuses `plan_page_delete` with `UNAVAILABLE` and zero mock MCP calls. The separate proof is
+`test/host/sweep.test.ts` on the real SDK host with the fake vendor boundary; set `NOTION_SWEEP_PLUGIN_ENTRY` to the
+released `v0.0.14` tarball's `dist/index.js` to qualify the exact release with the same proof.
 
 ## The docs site
 

@@ -7,6 +7,7 @@ import { act } from "@we-the-rebel-alliance/plugin-contract/act"
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
 import { readInstalledManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { DECLINED_NEXT_STEP } from "@we-the-rebel-alliance/plugin-contract/register"
+import { ACTIONS } from "../../src/actions.ts"
 import { PACKAGE } from "../../src/manifest.ts"
 import { createRegistered, type RegisteredHarness } from "../support/registered.ts"
 import { WORKSPACES } from "../support/fake-notion.ts"
@@ -376,6 +377,146 @@ describe("actions through a registered plugin and act", () => {
       expect(replay).toMatchObject({ ok: false, failure: { code: "PLAN_USED" } })
       expect(harness.fake.calls).toHaveLength(3)
       expect(harness.emitted).toEqual([])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  test("every action replays its committed plan once and a declined commit changes nothing", async () => {
+    const harness = await createRegistered({ access: "ask-changes", grant: false })
+    const inputs: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+      "notion.comment": { page_id: "p-work-1", markdown: "The migration notes read well." },
+      "notion.page-create": { title: "Migration retrospective", parent: { page_id: "p-work-1" }, content: "What went well." },
+      "notion.page-update": { page_id: "p-work-1", command: "update_properties", properties: { title: "Queue migration notes, revised" } },
+      "notion.page-delete": { page_id: "p-work-1" },
+      "notion.page-move": { page_id: "p-work-2", new_parent: { page_id: "p-work-1" } },
+      "notion.page-duplicate": { page_id: "p-work-1" },
+      "notion.page-restore": { page_id: "p-work-1" },
+      "notion.meeting-note-create": { title: "Queue migration standup", content: "Decisions and owners." },
+      "notion.database-create": { parent_page_id: "p-work-1", title: "Migration tracker", description: "Tracks the queue migration." },
+      "notion.database-update": { data_source_id: "collection://tracker", title: "Queue tracker", description: "Updated tracker." },
+      "notion.view-create": { data_source_id: "collection://tracker", name: "Late", type: "table" },
+      "notion.calendar-create": {
+        time_zone: "Europe/London",
+        events: [
+          {
+            summary: "Queue migration sync",
+            startTime: "2026-11-24T09:00:00.000Z",
+            endTime: "2026-11-24T09:30:00.000Z",
+            attendees: [{ email: "ana@example.com", displayName: "Ana Silva" }],
+            calendar: { accountId: "cal-ana", calendarId: "cal-work" },
+          },
+        ],
+      },
+      "notion.calendar-update": {
+        time_zone: "Europe/London",
+        updates: [
+          {
+            accountId: "cal-ana",
+            calendarId: "cal-work",
+            eventId: "event-standup",
+            eventSummary: "Queue migration standup",
+            startTime: "2026-11-21T10:00:00.000Z",
+            endTime: "2026-11-21T10:30:00.000Z",
+          },
+        ],
+      },
+      "notion.calendar-cancel": {
+        events: [{ accountId: "cal-ana", calendarId: "cal-work", eventId: "event-review", eventSummary: "Launch review" }],
+      },
+    }
+    const writeTools = new Set(ACTIONS.map((action) => action.tool))
+    const page = (id: string, title: string, parent: string | null = null, inTrash = false) => ({ id, title, parent, in_trash: inTrash, type: "page" })
+    const expectedTransitions: Readonly<Record<string, { readonly target: string; readonly before: unknown; readonly after: unknown }>> = {
+      "notion.comment": { target: "page:p-work-1", before: 2, after: 3 },
+      "notion.page-create": { target: "page:p-work-1", before: [], after: [{ id: "page-new-1", parent: "p-work-1" }] },
+      "notion.page-update": { target: "page:p-work-1", before: page("p-work-1", "Queue migration notes"), after: page("p-work-1", "Queue migration notes, revised") },
+      "notion.page-delete": {
+        target: "page:p-work-1",
+        before: page("p-work-1", "Queue migration notes, revised"),
+        after: page("p-work-1", "Queue migration notes, revised", null, true),
+      },
+      "notion.page-move": { target: "page:p-work-2", before: page("p-work-2", "Launch checklist"), after: page("p-work-2", "Launch checklist", "p-work-1") },
+      "notion.page-duplicate": { target: "page:p-work-1", before: [], after: ["copy-p-work-1"] },
+      "notion.page-restore": {
+        target: "page:p-work-1",
+        before: page("p-work-1", "Queue migration notes, revised", null, true),
+        after: page("p-work-1", "Queue migration notes, revised"),
+      },
+      "notion.meeting-note-create": { target: "workspace", before: [], after: [{ id: "meeting-note-1", title: "Queue migration standup" }] },
+      "notion.database-create": { target: "page:p-work-1", before: [], after: ["database-new-1"] },
+      "notion.database-update": { target: "data-source:collection://tracker", before: { title: "Existing tracker" }, after: { title: "Queue tracker" } },
+      "notion.view-create": {
+        target: "data-source:collection://tracker",
+        before: [],
+        after: [{ id: "view-new-1", name: "Late", type: "table" }],
+      },
+      "notion.calendar-create": {
+        target: "calendar:cal-ana/cal-work",
+        before: ["event-standup", "event-review", "event-malformed"],
+        after: ["event-standup", "event-review", "event-malformed", "event-new-1"],
+      },
+      "notion.calendar-update": {
+        target: "event:cal-ana/cal-work/event-standup",
+        before: { summary: "Queue migration standup", start: "2026-11-21T09:00:00.000Z", end: "2026-11-21T09:30:00.000Z", status: "active" },
+        after: { summary: "Queue migration standup", start: "2026-11-21T10:00:00.000Z", end: "2026-11-21T10:30:00.000Z", status: "active" },
+      },
+      "notion.calendar-cancel": {
+        target: "event:cal-ana/cal-work/event-review",
+        before: { summary: "Launch review", start: "2026-11-23T14:00:00.000Z", end: "2026-11-23T15:00:00.000Z", status: "active" },
+        after: { summary: "Launch review", start: "2026-11-23T14:00:00.000Z", end: "2026-11-23T15:00:00.000Z", status: "cancelled" },
+      },
+    }
+    const mutations = () => harness.fake.calls.filter((call) => writeTools.has(call.tool))
+    const changed = () => harness.emitted.filter((entry) => entry.event === "changed")
+    try {
+      for (const action of ACTIONS) {
+        const preview = (await harness.callRpc(action.preview, { account: "work", ...inputs[action.id]! }, { consumer: "consumer:test" })) as {
+          readonly planId?: string
+          readonly method?: string
+        }
+        expect(preview.method, action.id).toBe(action.commit)
+        const planId = preview.planId
+        expect(planId, action.id).toMatch(/^[A-Za-z0-9_-]{16,}$/)
+        const previewCalls = harness.fake.calls.filter((call) => call.tool === action.tool).length
+        const transitionsBefore = harness.fake.transitions.length
+        const changedBefore = changed().length
+
+        harness.setPermission("decline")
+        await expect(harness.callRpc(action.commit, { planId }, { consumer: "consumer:test" }), action.id).rejects.toMatchObject({
+          code: "PERMISSION_DENIED",
+        })
+        expect(harness.fake.calls.filter((call) => call.tool === action.tool).length, action.id).toBe(previewCalls)
+        expect(harness.fake.transitions.length, action.id).toBe(transitionsBefore)
+        expect(changed().length, action.id).toBe(changedBefore)
+
+        harness.setPermission("allow")
+        const commit = (await harness.callRpc(action.commit, { planId }, { consumer: "consumer:test" })) as {
+          readonly output: { readonly account: string; readonly action: string; readonly ok: boolean; readonly tool: string }
+          readonly trust: string
+        }
+        expect(commit.trust, action.id).toBe("untrusted")
+        expect(commit.output, action.id).toMatchObject({ account: "work", action: action.id, ok: true, tool: action.tool })
+        expect(harness.fake.calls.filter((call) => call.tool === action.tool).length, action.id).toBe(previewCalls + 1)
+        expect(harness.fake.transitions.length, action.id).toBe(transitionsBefore + 1)
+        expect(harness.fake.transitions.at(-1), action.id).toEqual({
+          alias: "work",
+          tool: action.tool,
+          ...expectedTransitions[action.id]!,
+        })
+        const stateAfterCommit = JSON.stringify(harness.fake.state)
+        const changedAfterCommit = changed().length
+        expect(changedAfterCommit, action.id).toBe(changedBefore + 1 + (action.alsoCapabilities?.length ?? 0))
+
+        const replay = await harness.callRpc(action.commit, { planId }, { consumer: "consumer:test" })
+        expect(replay, action.id).toEqual(commit)
+        expect(harness.fake.calls.filter((call) => call.tool === action.tool).length, action.id).toBe(previewCalls + 1)
+        expect(harness.fake.transitions.length, action.id).toBe(transitionsBefore + 1)
+        expect(JSON.stringify(harness.fake.state), action.id).toBe(stateAfterCommit)
+        expect(changed().length, action.id).toBe(changedAfterCommit)
+      }
+      expect(mutations().length).toBe(ACTIONS.length)
+      expect(harness.fake.transitions).toHaveLength(ACTIONS.length)
     } finally {
       await harness.close()
     }
