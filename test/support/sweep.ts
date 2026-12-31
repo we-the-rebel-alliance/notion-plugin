@@ -416,7 +416,7 @@ export async function startSweepHost(project: string, env: SweepEnv) {
     log: { level: "error", emit: () => undefined },
   })) as unknown as SweepHost
   const session = await host.sessions.create({ location: { directory: project }, agent: "build", permissions: [] })
-  await host.sessions.prompt({ sessionID: session.id, text: "activate the sweep regression", delivery: "queue" }).catch(() => undefined)
+  await host.sessions.prompt({ sessionID: session.id, text: "activate the sweep regression", delivery: "queue", resume: false })
   await waitForActivation({
     isActive: async () => {
       const list = await host.plugin.list({ location: { directory: project } })
