@@ -39,10 +39,11 @@ runs the unit, conformance and host suites with Vitest, and `npm run test:pack` 
 | `test/unit/watch.test.ts` | the `account` bus watcher and the identity cache it clears |
 | `test/conformance/fixture.test.ts` | the recorded conformance answers, replayed so a changed answer fails the test |
 | `test/conformance/read.test.ts` | the v2 read helper over synthetic handlers with a test host authority resolver: fences, relative params, whole and restricted selections, capabilities, defaults, pick, revocation and refusals before calls |
-| `test/conformance/act.test.ts` | the v2 act helper over a test harness that wires a test grant verifier: effect-free preview, grant and ask confirmation, decline, duplicate protection, replay, wrong account and uncertain write failure |
+| `test/conformance/act.test.ts` | the v2 act helper over a test harness that wires a test grant verifier: effect-free preview, grant and ask confirmation, decline, duplicate protection, replay, wrong account and uncertain write failure, and every action's declined commit and replay |
 | `test/host/host.test.ts` | host `2.6.7` load, untested status on another OpenCode version, and `allowUntestedHost` having no effect |
 | `test/host/registration.test.ts` | the registration against the real 2.6.7 host's API |
 | `test/host/rpc.test.ts` | a populated `events_list` page over the host's RPC door, which encodes it against the page schema |
+| `test/host/sweep.test.ts` | the installed host with a provider counting reads and mutations separately: two same-title pages in separate workspaces, declined page delete and sensitive read, exact source citation, dropped-reply replay, cursor recovery and removal of access |
 | `test/host/skills.test.ts` | the real 2.6.7 host registers every skill and its YAML description |
 | `test/pack/pack.test.ts` | the packed tarball's exact bytes, manifest v2, presentation index and clean installed load |
 
