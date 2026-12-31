@@ -16,6 +16,7 @@ import {
   freshEnv,
   pageStateSnapshot,
   PERSONAL_SHARED_ID,
+  sendIntegrationStatus,
   SHARED_TITLE,
   startSweepHost,
   WORK_SHARED_CHILD,
@@ -285,6 +286,36 @@ describe("the K8.notion sweep proof on the installed host", () => {
     const second = await startSweepHost(secondProject, secondEnv)
     try {
       const { session, rpc, refuse } = second
+      // Control: a clear status (undefined) is not needs_auth, a stale connection cannot remove access,
+      // and a non-explicit status is ignored.
+      sendIntegrationStatus(secondEnv, { alias: "personal", status: undefined })
+      expect(secondEnv.statusByAlias.personal).toBe("connected")
+      expect(secondEnv.accessTransitions).toEqual([])
+      expect(secondEnv.integrationStatusCalls.at(-1)).toMatchObject({
+        alias: "personal",
+        kind: "clear",
+        applied: true,
+        from: "connected",
+        to: "connected",
+      })
+      const activeWork = secondEnv.connections.work.active
+      sendIntegrationStatus(secondEnv, {
+        alias: "work",
+        connection: { ...activeWork, id: "connection-stale" },
+        status: { status: "needs_auth" },
+      })
+      expect(secondEnv.statusByAlias.work).toBe("connected")
+      expect(secondEnv.accessTransitions).toEqual([])
+      expect(secondEnv.integrationStatusCalls.at(-1)).toMatchObject({
+        alias: "work",
+        kind: "unmatched",
+        applied: false,
+        connectionMatches: false,
+      })
+      sendIntegrationStatus(secondEnv, { alias: "work", status: { status: "error", message: "not explicit needs_auth" } })
+      expect(secondEnv.statusByAlias.work).toBe("connected")
+      expect(secondEnv.accessTransitions).toEqual([])
+      expect(secondEnv.integrationStatusCalls.at(-1)).toMatchObject({ alias: "work", kind: "ignored", applied: false })
       const revokePlan = (await rpc("plan_revoke", session.id, { account: "work" })) as { readonly output?: { readonly planId?: string } }
       expect(revokePlan.output?.planId).toBeTruthy()
       const callsBeforeRevoke = structuredClone(secondEnv.calls)
@@ -297,6 +328,14 @@ describe("the K8.notion sweep proof on the installed host", () => {
       expect(secondEnv.statusByAlias.work).toBe("needs_auth")
       expect(secondEnv.statusByAlias.personal).toBe("connected")
       expect(secondEnv.accessTransitions).toEqual([{ alias: "work", from: "connected", to: "needs_auth" }])
+      expect(secondEnv.integrationStatusCalls.at(-1)).toMatchObject({
+        alias: "work",
+        kind: "needs_auth",
+        applied: true,
+        connectionMatches: true,
+        from: "connected",
+        to: "needs_auth",
+      })
       const status = (await rpc("status", session.id, {})) as {
         readonly output?: { readonly accounts?: { readonly alias?: string; readonly state?: string; readonly server?: string }[] }
       }

@@ -53,8 +53,29 @@ interface PageState {
   inTrash: boolean
 }
 
+export type SweepAlias = "work" | "personal"
+
+export interface SweepConnection {
+  readonly id: string
+  readonly integrationID: string
+  readonly alias: SweepAlias
+}
+
+export interface IntegrationStatusCall {
+  readonly alias?: SweepAlias
+  readonly integrationID?: unknown
+  readonly connectionMatches: boolean
+  readonly status?: unknown
+  readonly kind: "clear" | "needs_auth" | "connected" | "ignored" | "unmatched"
+  readonly applied: boolean
+  readonly from?: string
+  readonly to?: string
+}
+
 export interface SweepEnv {
-  readonly statusByAlias: Record<"work" | "personal", "connected" | "needs_auth">
+  readonly statusByAlias: Record<SweepAlias, "connected" | "needs_auth">
+  readonly connections: Record<SweepAlias, { readonly active: SweepConnection }>
+  readonly integrationStatusCalls: IntegrationStatusCall[]
   reads: number
   mutations: number
   readonly calls: { readonly alias: string; readonly tool: string; readonly kind: "read" | "mutation" }[]
@@ -122,8 +143,15 @@ export function freshEnv(): SweepEnv {
   }
   pages.set(WORK_SHARED_CHILD, { workspace: "work", title: "Child of shared note", children: [], inTrash: false })
   pages.set(DISPOSABLE_CHILD, { workspace: "work", title: "Child of disposable copy", children: [], inTrash: false })
+  const connection = (alias: SweepAlias): SweepConnection => ({
+    id: `connection-notion-${alias}`,
+    integrationID: `notion-${alias}`,
+    alias,
+  })
   return {
     statusByAlias: { work: "connected", personal: "connected" },
+    connections: { work: { active: connection("work") }, personal: { active: connection("personal") } },
+    integrationStatusCalls: [],
     reads: 0,
     mutations: 0,
     calls: [],
@@ -199,6 +227,93 @@ function instrumentedFake(env: SweepEnv) {
   return { tool, mcp, calls: fake.calls, transitions: fake.transitions, state: fake.state }
 }
 
+function aliasOfIntegration(integrationID: unknown): SweepAlias | undefined {
+  if (integrationID === "notion-work") return "work"
+  if (integrationID === "notion-personal") return "personal"
+  return undefined
+}
+
+/** Apply one integration status call faithfully: clear is connected, only explicit needs_auth removes access, and the active connection must match. */
+function applyIntegrationStatus(
+  env: SweepEnv,
+  input: { readonly integrationID?: unknown; readonly connection?: unknown; readonly status?: unknown },
+): void {
+  const alias = aliasOfIntegration(input.integrationID)
+  if (alias === undefined) {
+    env.integrationStatusCalls.push({
+      integrationID: input.integrationID,
+      connectionMatches: false,
+      status: input.status,
+      kind: "unmatched",
+      applied: false,
+    })
+    return
+  }
+  const active = env.connections[alias].active
+  const connectionMatches = input.connection === active
+  const raw = input.status
+  const field = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>)["status"] : undefined
+  let kind: IntegrationStatusCall["kind"]
+  let next: "connected" | "needs_auth"
+  if (raw === undefined || raw === null || field === undefined || field === null) {
+    kind = "clear"
+    next = "connected"
+  } else if (field === "needs_auth") {
+    kind = "needs_auth"
+    next = "needs_auth"
+  } else if (field === "connected") {
+    kind = "connected"
+    next = "connected"
+  } else {
+    env.integrationStatusCalls.push({
+      alias,
+      integrationID: input.integrationID,
+      connectionMatches,
+      status: raw,
+      kind: "ignored",
+      applied: false,
+    })
+    return
+  }
+  if (!connectionMatches) {
+    env.integrationStatusCalls.push({
+      alias,
+      integrationID: input.integrationID,
+      connectionMatches: false,
+      status: raw,
+      kind: "unmatched",
+      applied: false,
+    })
+    return
+  }
+  const from = env.statusByAlias[alias]
+  env.statusByAlias[alias] = next
+  if (from !== next) env.accessTransitions.push({ alias, from, to: next })
+  env.integrationStatusCalls.push({
+    alias,
+    integrationID: input.integrationID,
+    connectionMatches: true,
+    status: raw,
+    kind,
+    applied: true,
+    from,
+    to: next,
+  })
+}
+
+/** Test control for the fake integration status boundary. */
+export function sendIntegrationStatus(
+  env: SweepEnv,
+  request: { readonly alias: SweepAlias; readonly integrationID?: unknown; readonly connection?: unknown; readonly status?: unknown },
+): void {
+  const active = env.connections[request.alias].active
+  applyIntegrationStatus(env, {
+    integrationID: Object.hasOwn(request, "integrationID") ? request.integrationID : active.integrationID,
+    connection: Object.hasOwn(request, "connection") ? request.connection : active,
+    status: Object.hasOwn(request, "status") ? request.status : undefined,
+  })
+}
+
 function sweepProxy(context: Plugin.Context, env: SweepEnv, fake: ReturnType<typeof instrumentedFake>): Plugin.Context {
   const emitRegistration = async (
     rpc: { register: (definition: unknown, table: unknown) => Promise<{ events: { emit: (event: string, data: unknown) => Promise<unknown> }; dispose: () => Promise<void> }> },
@@ -216,21 +331,14 @@ function sweepProxy(context: Plugin.Context, env: SweepEnv, fake: ReturnType<typ
       },
     }
   }
-  const aliasOfIntegration = (integrationID: unknown): "work" | "personal" | undefined => {
-    if (integrationID === "notion-work") return "work"
-    if (integrationID === "notion-personal") return "personal"
-    return undefined
-  }
   const connection = {
-    active: async (integrationID: string) => ({ id: `connection-${integrationID}`, integrationID }),
+    active: async (integrationID: string) => {
+      const alias = aliasOfIntegration(integrationID)
+      return alias === undefined ? undefined : env.connections[alias].active
+    },
     resolve: async () => undefined,
-    status: async (input: { readonly integrationID?: unknown; readonly status?: { readonly status?: unknown } }) => {
-      const alias = aliasOfIntegration(input.integrationID)
-      if (alias === undefined) return undefined
-      const next = input.status?.status === "connected" ? "connected" : "needs_auth"
-      const from = env.statusByAlias[alias]
-      env.statusByAlias[alias] = next
-      env.accessTransitions.push({ alias, from, to: next })
+    status: async (input: { readonly integrationID?: unknown; readonly connection?: unknown; readonly status?: unknown }) => {
+      applyIntegrationStatus(env, input)
       return undefined
     },
   }
