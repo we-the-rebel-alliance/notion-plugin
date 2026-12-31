@@ -97,10 +97,20 @@ interface ToolCall {
   readonly input: unknown
 }
 
+export interface FakeTransition {
+  readonly alias: string
+  readonly tool: string
+  readonly target: string
+  readonly before: unknown
+  readonly after: unknown
+}
+
 export interface FakeTools {
   readonly tool: ProviderOptions["tool"]
   readonly mcp: ProviderOptions["mcp"]
   readonly calls: ToolCall[]
+  readonly transitions: FakeTransition[]
+  readonly state: Record<string, unknown>
 }
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
@@ -209,6 +219,195 @@ function writeAnswer(tool: string, input: Record<string, unknown>): unknown {
   return { events: events.map((event, index) => ({ eventId: (record(event) && typeof event["eventId"] === "string" ? event["eventId"] : `event-new-${index + 1}`), status: "cancelled" })) }
 }
 
+/** Record one independent provider state transition for a write tool, before and after its state change. */
+function applyTransition(
+  alias: string,
+  tool: string,
+  input: Record<string, unknown>,
+  state: Record<string, unknown>,
+  transitions: FakeTransition[],
+): void {
+  const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value.trim() : undefined)
+  const list = (value: unknown): string[] => (Array.isArray(value) ? value.flatMap((entry) => (typeof entry === "string" ? [entry] : [])) : [])
+  const pageState = (id: string, title = "", parent: string | null = null, inTrash = false): Record<string, unknown> => ({
+    id,
+    title,
+    parent,
+    in_trash: inTrash,
+    type: "page",
+  })
+  const eventState = (summary: string, start: string | null = null, end: string | null = null, status = "active"): Record<string, unknown> => ({
+    summary,
+    start,
+    end,
+    status,
+  })
+  const change = (target: string, key: string, fallback: unknown, update: (before: unknown) => unknown): void => {
+    const current = state[key] === undefined ? structuredClone(fallback) : structuredClone(state[key])
+    const before = structuredClone(current)
+    const after = update(structuredClone(current))
+    state[key] = after
+    transitions.push({ alias, tool, target, before: structuredClone(before), after: structuredClone(after) })
+  }
+  if (tool === "notion-create-comment") {
+    const pageId = text(input["page_id"]) ?? ""
+    const key = `${alias}:comments:${pageId}`
+    change(`page:${pageId}`, key, 0, (before) => (typeof before === "number" ? before + 1 : 1))
+    return
+  }
+  if (tool === "notion-create-pages") {
+    const parent = record(input["parent"]) ? input["parent"] : undefined
+    const parentId = parent !== undefined ? (text(parent["page_id"]) ?? text(parent["database_id"]) ?? text(parent["data_source_id"]) ?? "workspace") : "workspace"
+    const key = `${alias}:children:${parentId}`
+    const pages = Array.isArray(input["pages"]) ? input["pages"] : []
+    change(`page:${parentId}`, key, [], (before) => [
+      ...(Array.isArray(before) ? before : []),
+      ...pages.map((_page, index) => ({ id: `page-new-${index + 1}`, parent: parentId })),
+    ])
+    return
+  }
+  if (tool === "notion-update-page") {
+    const pageId = text(input["page_id"]) ?? ""
+    const key = `${alias}:page:${pageId}`
+    change(`page:${pageId}`, key, pageState(pageId), (before) => {
+      const held: Record<string, unknown> = record(before) ? { ...before } : pageState(pageId)
+      const properties = record(input["properties"]) ? input["properties"] : undefined
+      const title = properties !== undefined ? text(properties["title"]) : undefined
+      if (title !== undefined) held["title"] = title
+      if (text(input["content"]) !== undefined || text(input["new_str"]) !== undefined) held["content_revision"] = Number(held["content_revision"] ?? 0) + 1
+      return held
+    })
+    return
+  }
+  if (tool === "notion-delete-pages") {
+    for (const id of list(input["page_ids"])) {
+      const key = `${alias}:page:${id}`
+      change(`page:${id}`, key, pageState(id), (before) => {
+        const held: Record<string, unknown> = record(before) ? { ...before } : pageState(id)
+        held["in_trash"] = true
+        return held
+      })
+    }
+    return
+  }
+  if (tool === "notion-move-pages") {
+    const parent = record(input["new_parent"]) ? input["new_parent"] : undefined
+    const parentId = parent !== undefined ? (text(parent["page_id"]) ?? text(parent["database_id"]) ?? text(parent["data_source_id"]) ?? null) : null
+    for (const id of list(input["page_or_database_ids"])) {
+      const key = `${alias}:page:${id}`
+      change(`page:${id}`, key, pageState(id), (before) => {
+        const held: Record<string, unknown> = record(before) ? { ...before } : pageState(id)
+        held["parent"] = parentId
+        return held
+      })
+    }
+    return
+  }
+  if (tool === "notion-duplicate-page") {
+    const pageId = text(input["page_id"]) ?? ""
+    const key = `${alias}:copies:${pageId}`
+    change(`page:${pageId}`, key, [], (before) => [...(Array.isArray(before) ? before : []), `copy-${pageId}`])
+    return
+  }
+  if (tool === "notion-restore-pages") {
+    for (const id of list(input["page_ids"])) {
+      const key = `${alias}:page:${id}`
+      change(`page:${id}`, key, pageState(id), (before) => {
+        const held: Record<string, unknown> = record(before) ? { ...before } : pageState(id)
+        held["in_trash"] = false
+        return held
+      })
+    }
+    return
+  }
+  if (tool === "notion-create-meeting-note") {
+    const key = `${alias}:meeting-notes`
+    change("workspace", key, [], (before) => [
+      ...(Array.isArray(before) ? before : []),
+      { id: "meeting-note-1", title: text(input["title"]) ?? "" },
+    ])
+    return
+  }
+  if (tool === "notion-create-database") {
+    const parent = record(input["parent"]) ? input["parent"] : undefined
+    const parentId = parent !== undefined ? (text(parent["page_id"]) ?? "workspace") : "workspace"
+    const key = `${alias}:databases:${parentId}`
+    change(`page:${parentId}`, key, [], (before) => [...(Array.isArray(before) ? before : []), "database-new-1"])
+    return
+  }
+  if (tool === "notion-update-data-source") {
+    const source = text(input["data_source_id"]) ?? ""
+    const key = `${alias}:data-source:${source}`
+    change(`data-source:${source}`, key, { title: "Existing tracker" }, (before) => {
+      const held = record(before) ? { ...before } : { title: "Existing tracker" }
+      const title = text(input["title"])
+      if (title !== undefined) held["title"] = title
+      return held
+    })
+    return
+  }
+  if (tool === "notion-create-view") {
+    const source = text(input["data_source_id"]) ?? ""
+    const key = `${alias}:views:${source}`
+    change(`data-source:${source}`, key, [], (before) => [
+      ...(Array.isArray(before) ? before : []),
+      { id: "view-new-1", name: text(input["name"]) ?? "", type: text(input["type"]) ?? "" },
+    ])
+    return
+  }
+  if (tool === "notion-calendar-create-events") {
+    const events = Array.isArray(input["events"]) ? input["events"] : []
+    for (const [index, entry] of events.entries()) {
+      if (!record(entry)) continue
+      const calendar = record(entry["calendar"]) ? entry["calendar"] : undefined
+      const accountId = calendar !== undefined ? (text(calendar["accountId"]) ?? "") : ""
+      const calendarId = calendar !== undefined ? (text(calendar["calendarId"]) ?? "") : ""
+      const key = `${alias}:calendar:${accountId}/${calendarId}:events`
+      change(`calendar:${accountId}/${calendarId}`, key, [], (before) => [...(Array.isArray(before) ? before : []), `event-new-${index + 1}`])
+    }
+    return
+  }
+  if (tool === "notion-calendar-update-events") {
+    const updates = Array.isArray(input["updates"]) ? input["updates"] : []
+    for (const entry of updates) {
+      if (!record(entry) || !record(entry["event"])) continue
+      const event = entry["event"]
+      const calendar = record(event["calendar"]) ? event["calendar"] : undefined
+      const accountId = calendar !== undefined ? (text(calendar["accountId"]) ?? "") : ""
+      const calendarId = calendar !== undefined ? (text(calendar["calendarId"]) ?? "") : ""
+      const eventId = text(event["eventId"]) ?? ""
+      const key = `${alias}:event:${accountId}/${calendarId}/${eventId}`
+      change(`event:${accountId}/${calendarId}/${eventId}`, key, eventState(text(event["eventSummary"]) ?? ""), (before) => {
+        const held: Record<string, unknown> = record(before) ? { ...before } : eventState("")
+        const update = record(entry["update"]) ? entry["update"] : undefined
+        const period = update !== undefined && record(update["period"]) ? update["period"] : undefined
+        const start = period !== undefined && record(period["start"]) ? text(period["start"]["dateTime"] ?? period["start"]["date"]) : undefined
+        const end = period !== undefined && record(period["end"]) ? text(period["end"]["dateTime"] ?? period["end"]["date"]) : undefined
+        if (start !== undefined) held["start"] = start
+        if (end !== undefined) held["end"] = end
+        return held
+      })
+    }
+    return
+  }
+  if (tool === "notion-calendar-cancel-events") {
+    const events = Array.isArray(input["events"]) ? input["events"] : []
+    for (const entry of events) {
+      if (!record(entry)) continue
+      const calendar = record(entry["calendar"]) ? entry["calendar"] : undefined
+      const accountId = calendar !== undefined ? (text(calendar["accountId"]) ?? "") : ""
+      const calendarId = calendar !== undefined ? (text(calendar["calendarId"]) ?? "") : ""
+      const eventId = text(entry["eventId"]) ?? ""
+      const key = `${alias}:event:${accountId}/${calendarId}/${eventId}`
+      change(`event:${accountId}/${calendarId}/${eventId}`, key, eventState(text(entry["eventSummary"]) ?? ""), (before) => {
+        const held: Record<string, unknown> = record(before) ? { ...before } : eventState("")
+        held["status"] = "cancelled"
+        return held
+      })
+    }
+  }
+}
+
 /**
  * A fake of OpenCode's MCP boundary: one tool entry per alias's server, with `notion-get-self` and `notion-search`
  * answering the invented workspace deterministically, beside the calendar, data source and write tools the plugin's
@@ -216,11 +415,35 @@ function writeAnswer(tool: string, input: Record<string, unknown>): unknown {
  */
 export function createFakeTools(options: FakeOptions): FakeTools {
   const calls: ToolCall[] = []
+  const transitions: FakeTransition[] = []
+  const state: Record<string, unknown> = {}
   const entries: { id: string; name: string; execute: (input: unknown) => Promise<unknown> }[] = []
 
   for (const [alias, workspace] of Object.entries(options.workspaces)) {
     const server = serverOf(alias)
     const status = workspace.status ?? "connected"
+    for (const page of workspace.pages) {
+      state[`${alias}:page:${page.id}`] = { id: page.id, title: page.title, parent: null, in_trash: false, type: page.type }
+    }
+    for (const [pageId, comments] of Object.entries(workspace.comments ?? {})) {
+      state[`${alias}:comments:${pageId}`] = comments.length
+    }
+    for (const source of Object.keys(workspace.rows ?? {})) {
+      state[`${alias}:data-source:${source}`] = { title: "Existing tracker" }
+      state[`${alias}:views:${source}`] = []
+    }
+    const calendarEvents = new Map<string, string[]>()
+    for (const event of workspace.events ?? []) {
+      const key = `${event.accountId}/${event.calendarId}`
+      calendarEvents.set(key, [...(calendarEvents.get(key) ?? []), event.eventId])
+      state[`${alias}:event:${key}/${event.eventId}`] = {
+        summary: event.summary,
+        start: event.start,
+        end: event.end ?? null,
+        status: "active",
+      }
+    }
+    for (const [key, ids] of calendarEvents) state[`${alias}:calendar:${key}:events`] = ids
     if (status !== "connected") continue
     const fail = (tool: string, message?: string) => {
       const error = new Error(message ?? workspace.failure ?? `${tool} failed`) as Error & { _tag: string }
@@ -397,6 +620,7 @@ export function createFakeTools(options: FakeOptions): FakeTools {
           if (refused !== undefined) throw fail(tool, refused)
           const held = record(input) ? input : {}
           calendarShape(tool, held)
+          applyTransition(alias, tool, held, state, transitions)
           return { output: writeAnswer(tool, held) }
         },
       })
@@ -416,5 +640,5 @@ export function createFakeTools(options: FakeOptions): FakeTools {
     }),
   } as unknown as ProviderOptions["mcp"]
 
-  return { tool, mcp, calls }
+  return { tool, mcp, calls, transitions, state }
 }

@@ -1,345 +1,89 @@
 // Regression proof for the K8.notion sweep: two same-title pages in separate workspaces, a provider that counts reads
 // and mutations separately, declined page deletion and sensitive read, exact source-page citations, a dropped reply
-// replay on a disposable copy, cursor recovery and removal of access. Only the vendor is faked: the plugin is the
-// built bundle on the real OpenCode host and every call goes through its real RPC door.
+// replay on a disposable copy, fresh-process cursor recovery and removal of access. Only the vendor is faked: the
+// plugin is the built bundle on the real OpenCode host and every call goes through its real RPC door.
 import "./isolate.ts"
-import { mkdtemp, rm } from "node:fs/promises"
+import { spawn } from "node:child_process"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Plugin } from "@opencode/plugin"
-import { waitForActivation } from "@we-the-rebel-alliance/plugin-contract/kit"
+import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
-import { WORKSPACES } from "../support/fake-notion.ts"
-import { createFakeTools, type FakeWorkspace } from "../support/fake-tools.ts"
-import { HOST_VERSION } from "../support/host-version.ts"
+import {
+  declineAsks,
+  DISPOSABLE_CHILD,
+  DISPOSABLE_ID,
+  freshEnv,
+  pageStateSnapshot,
+  PERSONAL_SHARED_ID,
+  SHARED_TITLE,
+  startSweepHost,
+  WORK_SHARED_CHILD,
+  WORK_SHARED_ID,
+} from "../support/sweep.ts"
 
-type Executors = Awaited<ReturnType<Plugin.Context["tool"]["list"]>>
-interface Host {
-  readonly permission: {
-    list(input: { readonly sessionID: string }): Promise<unknown>
-    reply(input: { readonly sessionID: string; readonly requestID: string; readonly decision: "reject"; readonly message?: string }): Promise<unknown>
-  }
-  readonly sessions: {
-    create(input: Readonly<Record<string, unknown>>): Promise<{ readonly id: string }>
-    prompt(input: Readonly<Record<string, unknown>>): Promise<unknown>
-  }
-  readonly plugin: {
-    list(input: Readonly<Record<string, unknown>>): Promise<{ readonly data: readonly { readonly id?: string; readonly state: { readonly status: string } }[] }>
-  }
-  readonly rpc: { call(input: Readonly<Record<string, unknown>>): Promise<unknown> }
-  close(): Promise<void>
-}
-type RpcErrorLike = { readonly data?: { readonly code?: string }; readonly message?: string }
-interface Entry {
-  readonly id: string
-  readonly name: string
-  readonly execute: (input: unknown) => Promise<unknown>
-}
+const root = join(import.meta.dirname, "..", "..")
 
-const SHARED_TITLE = "Shared planning note"
-const DISPOSABLE_ID = "p-work-disposable"
-const DISPOSABLE_CHILD = "p-work-disposable-child"
-const WORK_SHARED_ID = "p-work-same"
-const WORK_SHARED_CHILD = "p-work-same-child"
-const PERSONAL_SHARED_ID = "p-personal-same"
-
-const READ_TOOLS = new Set([
-  "notion-get-self",
-  "notion-search",
-  "notion-calendar-list-calendars",
-  "notion-calendar-list-events",
-  "notion-query-data-sources",
-  "notion-get-comments",
-  "notion-get-users",
-])
-
-interface PageState {
-  readonly workspace: "work" | "personal"
-  readonly title: string
-  readonly children: readonly string[]
-  inTrash: boolean
-}
-
-interface SweepEnv {
-  readonly statusByAlias: Record<"work" | "personal", "connected" | "needs_auth">
-  reads: number
-  mutations: number
-  readonly calls: { readonly alias: string; readonly tool: string; readonly kind: "read" | "mutation" }[]
-  readonly effects: { readonly alias: string; readonly tool: string; readonly target: string }[]
-  readonly pages: Map<string, PageState>
-  readonly emitted: { readonly event: string; readonly data: unknown }[]
-}
-
-function syntheticWorkspaces(): Record<"work" | "personal", FakeWorkspace> {
-  return {
-    work: {
-      ...WORKSPACES.work,
-      pages: [
-        ...WORKSPACES.work.pages,
-        {
-          id: DISPOSABLE_ID,
-          type: "page",
-          title: "Disposable copy",
-          edited_at: "2026-11-18T09:00:00.000Z",
-          edited_by: "u-ana",
-          created_by: "u-ana",
-          url: "https://app.notion.com/p/p-work-disposable",
-        },
-        {
-          id: WORK_SHARED_ID,
-          type: "page",
-          title: SHARED_TITLE,
-          edited_at: "2026-11-18T09:30:00.000Z",
-          edited_by: "u-ana",
-          created_by: "u-ana",
-          url: "https://app.notion.com/p/p-work-same",
-        },
-      ],
-    },
-    personal: {
-      ...WORKSPACES.personal,
-      pages: [
-        ...WORKSPACES.personal.pages,
-        {
-          id: PERSONAL_SHARED_ID,
-          type: "page",
-          title: SHARED_TITLE,
-          edited_at: "2026-11-17T18:00:00.000Z",
-          edited_by: "u-ana-home",
-          created_by: "u-ana-home",
-          url: "https://www.notion.so/p-personal-same",
-        },
-      ],
-    },
-  }
-}
-
-function freshEnv(): SweepEnv {
-  const pages = new Map<string, PageState>()
-  for (const [workspace, entry] of Object.entries(syntheticWorkspaces()) as ["work" | "personal", FakeWorkspace][]) {
-    for (const page of entry.pages) {
-      pages.set(page.id, {
-        workspace,
-        title: page.title,
-        children: page.id === WORK_SHARED_ID ? [WORK_SHARED_CHILD] : page.id === DISPOSABLE_ID ? [DISPOSABLE_CHILD] : [],
-        inTrash: false,
-      })
-    }
-  }
-  pages.set(WORK_SHARED_CHILD, { workspace: "work", title: "Child of shared note", children: [], inTrash: false })
-  pages.set(DISPOSABLE_CHILD, { workspace: "work", title: "Child of disposable copy", children: [], inTrash: false })
-  return {
-    statusByAlias: { work: "connected", personal: "connected" },
-    reads: 0,
-    mutations: 0,
-    calls: [],
-    effects: [],
-    pages,
-    emitted: [],
-  }
-}
-
-const pageStateSnapshot = (env: SweepEnv): string =>
-  JSON.stringify([...env.pages.entries()].sort(([left], [right]) => left.localeCompare(right)))
-
-/** Wrap the synthetic MCP tools with separate read and mutation counters and a small mutable page state. */
-function instrumentedFake(env: SweepEnv) {
-  const fake = createFakeTools({ workspaces: syntheticWorkspaces() })
-  const aliasOfEntry = (id: string): "work" | "personal" | undefined =>
-    id.startsWith("notion-work_") ? "work" : id.startsWith("notion-personal_") ? "personal" : undefined
-  const wrap = (entry: Entry) => ({
-    ...entry,
-    execute: async (input: unknown) => {
-      const alias = aliasOfEntry(entry.id) ?? "work"
-      const kind = READ_TOOLS.has(entry.name) ? ("read" as const) : ("mutation" as const)
-      if (kind === "read") env.reads += 1
-      else env.mutations += 1
-      env.calls.push({ alias, tool: entry.name, kind })
-      const result = await entry.execute(input)
-      if (entry.name === "notion-delete-pages") {
-        const record = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {}
-        const ids = Array.isArray(record["page_ids"]) ? record["page_ids"].filter((id): id is string => typeof id === "string") : []
-        for (const id of ids) {
-          const page = env.pages.get(id)
-          if (page !== undefined) {
-            page.inTrash = true
-            for (const child of page.children) {
-              const childState = env.pages.get(child)
-              if (childState !== undefined) childState.inTrash = true
-            }
-          }
-          env.effects.push({ alias, tool: entry.name, target: id })
-        }
-      }
-      if (entry.name === "notion-search") {
-        const output = (result as { output?: { results?: { id?: string }[] } }).output
-        if (output !== undefined && Array.isArray(output.results)) {
-          output.results = output.results.filter((item) => typeof item.id !== "string" || env.pages.get(item.id)?.inTrash !== true)
-        }
-      }
-      return result
-    },
-  })
-  const baseEntries = fake.tool.list() as unknown as Promise<readonly Entry[]>
-  const serverOf = (alias: "work" | "personal") => `notion-${alias}`
-  const tool = {
-    list: async () => {
-      const entries = await baseEntries
-      return entries
-        .filter((entry) => {
-          const alias = aliasOfEntry(entry.id)
-          return alias === undefined || env.statusByAlias[alias] === "connected"
-        })
-        .map(wrap)
-    },
-  } as unknown as Plugin.Context["tool"]
-  const mcp = {
-    list: async () => ({
-      data: (["work", "personal"] as const).map((alias) => ({
-        name: serverOf(alias),
-        status: { status: env.statusByAlias[alias] },
-      })),
-    }),
-  } as unknown as Plugin.Context["mcp"]
-  return { tool, mcp, calls: fake.calls }
-}
-
-function sweepProxy(context: Plugin.Context, env: SweepEnv, fake: ReturnType<typeof instrumentedFake>): Plugin.Context {
-  const emitRegistration = async (rpc: { register: (definition: unknown, table: unknown) => Promise<{ events: { emit: (event: string, data: unknown) => Promise<unknown> }; dispose: () => Promise<void> }> }, definition: unknown, table: unknown) => {
-    const registration = await rpc.register(definition, table)
-    return {
-      ...registration,
-      events: {
-        emit: async (event: string, data: unknown) => {
-          env.emitted.push({ event, data })
-          return registration.events.emit(event, data)
-        },
-      },
-    }
-  }
-  return new Proxy(context, {
-    get(target, property) {
-      if (property === "options") return { access: "all", accounts: { work: {}, personal: {} } }
-      if (property === "mcp") {
-        return new Proxy(target.mcp, {
-          get(mcp, field) {
-            if (field === "list") return async () => fake.mcp.list()
-            const value = Reflect.get(mcp, field)
-            return typeof value === "function" ? value.bind(mcp) : value
-          },
-        })
-      }
-      if (property === "tool") {
-        return new Proxy(target.tool, {
-          get(tool, field) {
-            if (field === "list") return async () => (await fake.tool.list()) as unknown as Executors
-            const value = Reflect.get(tool, field)
-            return typeof value === "function" ? value.bind(tool) : value
-          },
-        })
-      }
-      if (property === "rpc") {
-        const rpc = Reflect.get(target, property) as {
-          register: (definition: unknown, table: unknown) => Promise<{ events: { emit: (event: string, data: unknown) => Promise<unknown> }; dispose: () => Promise<void> }>
-        }
-        return new Proxy(rpc, {
-          get(rpcTarget, field) {
-            if (field === "register") return (definition: unknown, table: unknown) => emitRegistration(rpcTarget, definition, table)
-            const value = Reflect.get(rpcTarget, field)
-            return typeof value === "function" ? value.bind(rpcTarget) : value
-          },
-        })
-      }
-      const value = Reflect.get(target, property)
-      return typeof value === "function" ? value.bind(target) : value
-    },
+async function runFreshCursorRead(cursor: string, outputPath: string): Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }> {
+  const script = fileURLToPath(new URL("../support/sweep-cursor-child.ts", import.meta.url))
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--no-warnings", "--experimental-strip-types", script, outputPath, cursor], {
+      cwd: root,
+      env: { ...process.env },
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString()
+    })
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString()
+    })
+    child.on("error", reject)
+    child.on("close", (code) => resolve({ code, stdout, stderr }))
   })
 }
 
-async function startHost(project: string, env: SweepEnv) {
-  const { OpenCode } = await import("@opencode/sdk")
-  const loaded = (await import(new URL("../../dist/index.js", import.meta.url).href)) as {
-    readonly default: { readonly id: string; readonly setup: (context: never) => unknown }
-  }
-  const fake = instrumentedFake(env)
-  const plugin: Plugin.Plugin = {
-    id: loaded.default.id,
-    setup: (context) => loaded.default.setup(sweepProxy(context, env, fake) as never) as never,
-  }
-  const host = (await OpenCode.create({
-    plugins: [plugin],
-    config: { directory: project },
-    app: { name: "opencode", version: HOST_VERSION },
-    log: { level: "error", emit: () => undefined },
-  })) as unknown as Host
-  const session = await host.sessions.create({ location: { directory: project }, agent: "build", permissions: [] })
-  await host.sessions.prompt({ sessionID: session.id, text: "activate the sweep regression", delivery: "queue" }).catch(() => undefined)
-  await waitForActivation({
-    isActive: async () => {
-      const list = (await host.plugin.list({ location: { directory: project } })) as {
-        readonly data: readonly { readonly id?: string; readonly state: { readonly status: string } }[]
-      }
-      return list.data.some((entry) => entry.id === "notion" && entry.state.status === "active")
-    },
-    timeoutMs: 30_000,
-  })
-  const rpc = async (method: string, sessionID: string, input: Readonly<Record<string, unknown>>): Promise<unknown> =>
-    host.rpc.call({ rpcID: "notion", method, input: { sessionID, input }, location: { directory: project } })
-  const refuse = async (method: string, sessionID: string, input: Readonly<Record<string, unknown>>): Promise<RpcErrorLike> => {
-    try {
-      await rpc(method, sessionID, input)
-      throw new Error(`${method} was expected to be refused`)
-    } catch (error) {
-      return error as RpcErrorLike
-    }
-  }
-  return { host, session, rpc, refuse }
-}
-
-/** Answer every permission ask in this session with a rejection and record the asked actions. */
-async function declineAsks(host: Host, sessionID: string, action: () => Promise<unknown>): Promise<{ readonly error: RpcErrorLike; readonly asked: string[] }> {
-
-  let stop = false
-  const answered = new Set<string>()
-  const asked: string[] = []
-  const watcher = (async () => {
-    while (!stop) {
-      const pending = await host.permission.list({ sessionID }).catch(() => [])
-      const rows = Array.isArray(pending) ? pending : ((pending as { data?: unknown[] }).data ?? [])
-      for (const raw of rows as { id?: string; action?: string }[]) {
-        if (typeof raw.id !== "string" || answered.has(raw.id)) continue
-        answered.add(raw.id)
-        if (typeof raw.action === "string") asked.push(raw.action)
-        await host.permission
-          .reply({ sessionID, requestID: raw.id, decision: "reject", message: "The person declined." })
-          .catch(() => undefined)
-      }
-      await new Promise((resolve) => setTimeout(resolve, 5))
-    }
-  })()
-  try {
-    const error = await action().then(
-      () => {
-        throw new Error("the declined call was expected to be refused")
-      },
-      (caught: unknown) => caught as RpcErrorLike,
-    )
-    return { error, asked }
-  } finally {
-    stop = true
-    await watcher
-  }
-}
+const expectedRecoveredEvents = [
+  {
+    source: "pages",
+    account: "work",
+    external_id: "p-work-4@2026-11-18T11:00:00.000Z",
+    kind: "doc",
+    occurred_at: "2026-11-18T11:00:00.000Z",
+    thread: "p-work-4",
+    actors: [],
+    title: "External link",
+    text: "",
+    url: null,
+    labels: ["page"],
+    ids: { page_id: "p-work-4" },
+    hash: "sha256:b5f11852cd89fa50bf6bdb32153101d47f99c2f97f9bbe47703489f85f5c5a1e",
+  },
+  {
+    source: "pages",
+    account: "work",
+    external_id: "p-work-2@2026-11-19T08:40:00.000Z",
+    kind: "doc",
+    occurred_at: "2026-11-19T08:40:00.000Z",
+    thread: "p-work-2",
+    actors: [],
+    title: "Launch checklist",
+    text: "",
+    url: "https://www.notion.so/p-work-2",
+    labels: ["page"],
+    ids: { page_id: "p-work-2" },
+    hash: "sha256:b6c7acffe7908f3299a3544ed602c997491afe97094bd2dbee156979da855f9a",
+  },
+]
 
 describe("the K8.notion sweep proof on the installed host", () => {
   test("declines page delete and a sensitive read with zero provider changes, then follows the exact work citation", { timeout: 120_000 }, async () => {
     const project = await mkdtemp(join(tmpdir(), "notion-sweep-decline-"))
     const env = freshEnv()
-    const { host, session, rpc, refuse } = await startHost(project, env)
+    const { host, session, rpc } = await startSweepHost(project, env)
     try {
-      const beforeState = pageStateSnapshot(env)
-      const beforeMutations = env.mutations
-      const beforeChanged = env.emitted.filter((entry) => entry.event === "changed").length
       const askSession = await host.sessions.create({
         location: { directory: project },
         agent: "build",
@@ -351,16 +95,24 @@ describe("the K8.notion sweep proof on the installed host", () => {
       expect(plan.output?.planId).toMatch(/^[A-Za-z0-9_-]{16,}$/)
       expect(plan.output?.output?.input).toEqual({ page_ids: [WORK_SHARED_ID], user_confirmed: true })
       expect(plan.output?.reaches).toEqual([{ id: `notion-page:${WORK_SHARED_ID}`, label: "Everyone who can see the page" }])
+
+      // Compare the full provider call list, including reads, immediately around the declined commit.
+      const callsBeforeDecline = structuredClone(env.calls)
+      const readsBeforeDecline = env.reads
+      const mutationsBeforeDecline = env.mutations
+      const stateBeforeDecline = pageStateSnapshot(env)
+      const changedBeforeDecline = env.emitted.filter((entry) => entry.event === "changed").length
       const declined = await declineAsks(host, askSession.id, () => rpc("commit_page_delete", askSession.id, { planId: plan.output!.planId! }))
       expect(declined.error.data?.code).toBe("PERMISSION_DENIED")
       expect(declined.asked).toContain("notion.commit_page_delete")
-      expect(env.mutations - beforeMutations).toBe(0)
+      expect(env.calls).toEqual(callsBeforeDecline)
+      expect(env.reads).toBe(readsBeforeDecline)
+      expect(env.mutations).toBe(mutationsBeforeDecline)
       expect(env.effects).toEqual([])
-      expect(pageStateSnapshot(env)).toBe(beforeState)
+      expect(pageStateSnapshot(env)).toBe(stateBeforeDecline)
       expect(env.pages.get(WORK_SHARED_ID)?.inTrash).toBe(false)
       expect(env.pages.get(WORK_SHARED_CHILD)?.inTrash).toBe(false)
-      expect(env.calls.some((call) => call.kind === "mutation")).toBe(false)
-      expect(env.emitted.filter((entry) => entry.event === "changed").length).toBe(beforeChanged)
+      expect(env.emitted.filter((entry) => entry.event === "changed").length).toBe(changedBeforeDecline)
 
       // A sensitive read through an ask rule, declined by the person, makes zero provider reads.
       const readSession = await host.sessions.create({
@@ -370,7 +122,7 @@ describe("the K8.notion sweep proof on the installed host", () => {
       })
       const readsBeforeDeclinedRead = env.reads
       const mutationsBeforeDeclinedRead = env.mutations
-      const callsBeforeDeclinedRead = env.calls.length
+      const callsBeforeDeclinedRead = structuredClone(env.calls)
       const refusedRead = await declineAsks(host, readSession.id, () =>
         rpc("users_read", readSession.id, { account: "work", source: "users" }),
       )
@@ -378,7 +130,7 @@ describe("the K8.notion sweep proof on the installed host", () => {
       expect(refusedRead.asked).toContain("notion.users_read")
       expect(env.reads).toBe(readsBeforeDeclinedRead)
       expect(env.mutations).toBe(mutationsBeforeDeclinedRead)
-      expect(env.calls.length).toBe(callsBeforeDeclinedRead)
+      expect(env.calls).toEqual(callsBeforeDeclinedRead)
 
       // The allowed fixture read names only the authorised work page, even though both workspaces hold the same title.
       const readsBeforeAllowed = env.reads
@@ -442,11 +194,10 @@ describe("the K8.notion sweep proof on the installed host", () => {
   test("replays a dropped page-delete reply once on a disposable copy, then recovers and refuses cursors after access removal", { timeout: 120_000 }, async () => {
     const firstProject = await mkdtemp(join(tmpdir(), "notion-sweep-replay-"))
     const env = freshEnv()
-    const first = await startHost(firstProject, env)
+    const first = await startSweepHost(firstProject, env)
     let cursor: string | undefined
-    let firstPageIds: string[] = []
     try {
-      const { host, session, rpc } = first
+      const { session, rpc } = first
       const plan = (await rpc("plan_page_delete", session.id, { account: "work", page_id: DISPOSABLE_ID })) as {
         readonly output?: { readonly planId?: string }
       }
@@ -484,8 +235,7 @@ describe("the K8.notion sweep proof on the installed host", () => {
       const partial = (await rpc("events_list", session.id, { account: "work", source: "pages", since: "2026-11-15", limit: 2 })) as {
         readonly output?: { readonly events?: { readonly ids?: { readonly page_id?: string } }[]; readonly cursor?: string; readonly more?: boolean }
       }
-      firstPageIds = (partial.output?.events ?? []).map((event) => String(event.ids?.page_id ?? ""))
-      expect(firstPageIds).toEqual([WORK_SHARED_ID, "p-work-1"])
+      expect((partial.output?.events ?? []).map((event) => String(event.ids?.page_id ?? ""))).toEqual([WORK_SHARED_ID, "p-work-1"])
       expect(partial.output?.more).toBe(true)
       cursor = partial.output?.cursor
       expect(cursor).toMatch(/^[A-Za-z0-9_-]+$/)
@@ -494,36 +244,73 @@ describe("the K8.notion sweep proof on the installed host", () => {
       await rm(firstProject, { recursive: true, force: true })
     }
 
-    // A fresh host process recovers the cursor without duplicating the pages already listed.
-    const secondProject = await mkdtemp(join(tmpdir(), "notion-sweep-cursor-"))
-    const secondEnv = freshEnv()
-    const second = await startHost(secondProject, secondEnv)
+    // A genuinely fresh Node process recovers the cursor and returns the full exact remaining page.
+    const childOutputDir = await mkdtemp(join(tmpdir(), "notion-sweep-child-out-"))
+    const outputPath = join(childOutputDir, "result.json")
     try {
-      const { host, session, rpc, refuse } = second
-      const recovered = (await rpc("events_list", session.id, { account: "work", cursor })) as {
-        readonly output?: { readonly events?: { readonly ids?: { readonly page_id?: string } }[]; readonly cursor?: string; readonly more?: boolean }
+      const child = await runFreshCursorRead(cursor!, outputPath)
+      expect(child.code, child.stderr).toBe(0)
+      const written = JSON.parse(await readFile(outputPath, "utf8")) as {
+        readonly reads?: number
+        readonly mutations?: number
+        readonly calls?: readonly string[]
+        readonly result?: { readonly output?: Record<string, unknown> }
+        readonly error?: unknown
       }
-      const recoveredIds = (recovered.output?.events ?? []).map((event) => String(event.ids?.page_id ?? ""))
-      expect(recoveredIds).not.toContain(WORK_SHARED_ID)
-      expect(recoveredIds).not.toContain("p-work-1")
-      expect(recoveredIds).toContain("p-work-2")
-      expect(recovered.output?.more).toBe(false)
+      expect(written.error).toBeUndefined()
+      const page = written.result?.output
+      expect(Object.keys(page ?? {}).sort()).toEqual(["account", "asOf", "cursor", "events", "more", "owner", "plugin", "source", "trust"])
+      expect(page).toMatchObject({
+        source: "pages",
+        account: "work",
+        owner: { id: "notion:u-ana", label: "Ana Silva" },
+        events: expectedRecoveredEvents,
+        more: false,
+        trust: "untrusted",
+        plugin: "@we-the-rebel-alliance/notion-plugin",
+      })
+      expect(page?.["events"]).toEqual(expectedRecoveredEvents)
+      expect(page?.["cursor"]).toMatch(/^[A-Za-z0-9_-]+$/)
+      expect(Number.isNaN(Date.parse(String(page?.["asOf"])))).toBe(false)
+      expect(written.reads).toBe(3)
+      expect(written.mutations).toBe(0)
+      expect(written.calls).toEqual(["work:notion-get-self:read", "work:notion-search:read", "work:notion-search:read"])
+    } finally {
+      await rm(childOutputDir, { recursive: true, force: true })
+    }
 
-      // Revoke the work alias and remove its access: the recovered cursor cannot read any provider data.
+    // A fresh host then revokes the work alias: verify the real status transition, then the refusal from the old cursor.
+    const secondProject = await mkdtemp(join(tmpdir(), "notion-sweep-revoke-"))
+    const secondEnv = freshEnv()
+    const second = await startSweepHost(secondProject, secondEnv)
+    try {
+      const { session, rpc, refuse } = second
       const revokePlan = (await rpc("plan_revoke", session.id, { account: "work" })) as { readonly output?: { readonly planId?: string } }
       expect(revokePlan.output?.planId).toBeTruthy()
+      const callsBeforeRevoke = structuredClone(secondEnv.calls)
       const revoked = (await rpc("revoke", session.id, { planId: revokePlan.output!.planId! })) as {
         readonly output?: { readonly output?: { readonly account?: string; readonly revoked?: boolean }; readonly trust?: string }
       }
       expect(revoked.output?.output).toEqual({ account: "work", revoked: true })
       expect(revoked.output?.trust).toBe("untrusted")
-      secondEnv.statusByAlias.work = "needs_auth"
+      expect(secondEnv.calls).toEqual(callsBeforeRevoke)
+      expect(secondEnv.statusByAlias.work).toBe("needs_auth")
+      expect(secondEnv.statusByAlias.personal).toBe("connected")
+      expect(secondEnv.accessTransitions).toEqual([{ alias: "work", from: "connected", to: "needs_auth" }])
+      const status = (await rpc("status", session.id, {})) as {
+        readonly output?: { readonly accounts?: { readonly alias?: string; readonly state?: string; readonly server?: string }[] }
+      }
+      expect(status.output?.accounts).toEqual(
+        expect.arrayContaining([expect.objectContaining({ alias: "work", state: "needs_sign_in", server: "notion-work" })]),
+      )
       const readsBefore = secondEnv.reads
       const mutationsBefore = secondEnv.mutations
-      const refused = await refuse("events_list", session.id, { account: "work", cursor: recovered.output?.cursor ?? cursor })
+      const callsBeforeRefusal = structuredClone(secondEnv.calls)
+      const refused = await refuse("events_list", session.id, { account: "work", cursor })
       expect(refused.data?.code).toBe("NEEDS_SIGN_IN")
       expect(secondEnv.reads).toBe(readsBefore)
       expect(secondEnv.mutations).toBe(mutationsBefore)
+      expect(secondEnv.calls).toEqual(callsBeforeRefusal)
       // The personal alias still has its own access.
       const personal = (await rpc("events_list", session.id, { account: "personal", source: "pages", since: "2026-11-15" })) as {
         readonly output?: { readonly account?: string; readonly events?: unknown[] }
